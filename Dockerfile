@@ -30,7 +30,7 @@ RUN npx vite build --outDir dist --emptyOutDir
 ############################################
 # Stage 2: backend-builder
 ############################################
-FROM eclipse-temurin:17-jdk-alpine AS backend-builder
+FROM eclipse-temurin:17.0.21_9-jdk-alpine@sha256:efefbce46b0d79073a3a676d91ac6c4bf370d348af18e388bbf7482543d7866a AS backend-builder
 
 # Gradle wrapper needs bash; alpine ships only ash. The wrapper works with
 # ash too, but install bash + curl for diagnostics anyway.
@@ -61,7 +61,7 @@ RUN ./gradlew --no-daemon :jwarsv-sboot:bootJar -x test
 ############################################
 # Stage 3: runtime
 ############################################
-FROM eclipse-temurin:17-jre-alpine AS runtime
+FROM eclipse-temurin:17.0.21_9-jre-alpine@sha256:e2ba4e947bd5e236a9866fbdda03e4936036cb9e9d16ea0d84d103d6634a5c21 AS runtime
 
 # `curl` is needed by HEALTHCHECK; `tini` for proper signal handling.
 RUN apk add --no-cache curl tini \
@@ -76,8 +76,11 @@ USER jwar
 
 EXPOSE 8080
 
+# CVE-2026-114938 (HotSpot Base64 decode intrinsic, AVX-512 VBMI path): official
+# workaround while the base image is below Temurin 17.0.21.1. Remove both -XX flags
+# together with the base-image bump that brings the fixed JDK.
 ENV SPRING_PROFILES_ACTIVE=docker \
-    JAVA_OPTS="-XX:+UseG1GC -XX:MaxRAMPercentage=75 -Dserver.shutdown=graceful"
+    JAVA_OPTS="-XX:+UnlockDiagnosticVMOptions -XX:-UseBASE64Intrinsics -XX:+UseG1GC -XX:MaxRAMPercentage=75 -Dserver.shutdown=graceful"
 
 HEALTHCHECK --interval=15s --timeout=5s --start-period=45s --retries=4 \
     CMD curl -fsS http://localhost:8080/api/health || exit 1
