@@ -42,8 +42,9 @@ fi
 compose up -d postgres
 compose up -d --no-deps app
 
+# Spring Boot took 122 s to start on a busy host: wait up to 5 minutes before calling it a failure.
 echo "==> waiting for /api/health on 127.0.0.1:${PORT}"
-for _ in $(seq 1 60); do
+for _ in $(seq 1 150); do
     if curl -fsS "http://127.0.0.1:${PORT}/api/health" >/dev/null 2>&1; then
         echo "==> OK: jwar:${VERSION} is up on 127.0.0.1:${PORT}"
         exit 0
