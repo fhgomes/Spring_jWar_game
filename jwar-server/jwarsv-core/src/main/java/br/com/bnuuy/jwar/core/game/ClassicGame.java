@@ -305,6 +305,37 @@ public class ClassicGame {
 		return endGameEvaluator.describeObjective(player);
 	}
 
+	/** How much {@code country} matters for the player's own objective, from 0 (nothing) to 1. */
+	public double objectiveInterest(ClassicGamePlayer player, ClassicGameCountry country) {
+		return objectiveInterest(player, player.getGameObjective(), country);
+	}
+
+	/** Territories the player still has to conquer for the objective. */
+	public int objectiveConquestsMissing(ClassicGamePlayer player) {
+		return objectiveConquestsMissing(player, player.getGameObjective());
+	}
+
+	/** Armies the player's objective wants in each territory; 1 when it does not care. */
+	public int objectiveGarrison(ClassicGamePlayer player) {
+		return objectiveGarrison(player, player.getGameObjective());
+	}
+
+	/**
+	 * The same three questions about a card that may or may not be the player's: what
+	 * anybody at the table can work out from the board and the list of cards.
+	 */
+	public double objectiveInterest(ClassicGamePlayer player, EObjectiveCard card, ClassicGameCountry country) {
+		return endGameEvaluator == null ? 0.0 : endGameEvaluator.interestIn(player, card, country);
+	}
+
+	public int objectiveConquestsMissing(ClassicGamePlayer player, EObjectiveCard card) {
+		return endGameEvaluator == null ? Integer.MAX_VALUE : endGameEvaluator.conquestsMissing(player, card);
+	}
+
+	public int objectiveGarrison(ClassicGamePlayer player, EObjectiveCard card) {
+		return endGameEvaluator == null ? 1 : endGameEvaluator.garrisonWanted(player, card);
+	}
+
 	/**
 	 * Closes the ADD phase. In the first round the turn ends here: the manual only allows
 	 * placing armies in it, attacks and moves start in the second round.

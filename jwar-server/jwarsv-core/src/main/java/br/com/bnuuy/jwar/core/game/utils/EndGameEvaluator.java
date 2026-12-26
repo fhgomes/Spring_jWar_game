@@ -1,6 +1,7 @@
 package br.com.bnuuy.jwar.core.game.utils;
 
 import br.com.bnuuy.jwar.core.game.domain.ClassicGameContinent;
+import br.com.bnuuy.jwar.core.game.domain.ClassicGameCountry;
 import br.com.bnuuy.jwar.core.game.domain.ClassicGamePlayer;
 import br.com.bnuuy.jwar.core.game.map.EGameColors;
 import br.com.bnuuy.jwar.core.game.map.EObjectiveCard;
@@ -73,5 +74,46 @@ public class EndGameEvaluator {
         }
         ObjectiveEvaluator evaluator = evaluators.get(objective.getType());
         return evaluator == null ? objective.getDescription() : evaluator.describe(player, objective);
+    }
+
+    /** How much {@code country} matters for the player's own objective, from 0 to 1. */
+    public double interestIn(ClassicGamePlayer player, ClassicGameCountry country) {
+        return interestIn(player, player.getGameObjective(), country);
+    }
+
+    /** Territories the player still has to conquer for the objective. */
+    public int conquestsMissing(ClassicGamePlayer player) {
+        return conquestsMissing(player, player.getGameObjective());
+    }
+
+    /** Armies the player's objective wants in each territory. */
+    public int garrisonWanted(ClassicGamePlayer player) {
+        return garrisonWanted(player, player.getGameObjective());
+    }
+
+    /**
+     * How much {@code country} would matter for {@code player} if {@code card} were theirs.
+     * The cards are public knowledge, who holds which is not: asking about a card is what
+     * anybody at the table can work out from the board.
+     */
+    public double interestIn(ClassicGamePlayer player, EObjectiveCard card, ClassicGameCountry country) {
+        ObjectiveEvaluator evaluator = evaluatorOf(card);
+        return evaluator == null ? 0.0 : evaluator.interestIn(player, card, country);
+    }
+
+    /** Territories {@code player} would still have to conquer if {@code card} were theirs. */
+    public int conquestsMissing(ClassicGamePlayer player, EObjectiveCard card) {
+        ObjectiveEvaluator evaluator = evaluatorOf(card);
+        return evaluator == null ? Integer.MAX_VALUE : evaluator.conquestsMissing(player, card);
+    }
+
+    /** Armies {@code card} would want in each territory of {@code player}. */
+    public int garrisonWanted(ClassicGamePlayer player, EObjectiveCard card) {
+        ObjectiveEvaluator evaluator = evaluatorOf(card);
+        return evaluator == null ? 1 : evaluator.garrisonWanted(player, card);
+    }
+
+    private ObjectiveEvaluator evaluatorOf(EObjectiveCard card) {
+        return card == null ? null : evaluators.get(card.getType());
     }
 }

@@ -1,10 +1,13 @@
 package br.com.bnuuy.jwar.core.game.utils.objective;
 
+import br.com.bnuuy.jwar.core.game.domain.ClassicGameCountry;
 import br.com.bnuuy.jwar.core.game.domain.ClassicGamePlayer;
 import br.com.bnuuy.jwar.core.game.map.EObjectiveCard;
 
 /**
- * Interface for evaluating if a player has completed their objective.
+ * Everything the game knows about one kind of objective: whether it is completed, how it
+ * reads, and what it asks of the board. The last part is for whoever plays for the
+ * objective (the bots) and is only ever asked about the player's own card.
  */
 public interface ObjectiveEvaluator {
     /**
@@ -22,5 +25,19 @@ public interface ObjectiveEvaluator {
      */
     default String describe(ClassicGamePlayer player, EObjectiveCard objective) {
         return objective.getDescription();
+    }
+
+    /**
+     * How much holding {@code country} matters for the objective: 0 when it does not count,
+     * 1 when it is exactly what the card asks for.
+     */
+    double interestIn(ClassicGamePlayer player, EObjectiveCard objective, ClassicGameCountry country);
+
+    /** Territories the player still has to conquer; 0 when only holding what it has is left. */
+    int conquestsMissing(ClassicGamePlayer player, EObjectiveCard objective);
+
+    /** Armies the objective wants in each territory it counts; 1 when it does not care. */
+    default int garrisonWanted(ClassicGamePlayer player, EObjectiveCard objective) {
+        return 1;
     }
 }

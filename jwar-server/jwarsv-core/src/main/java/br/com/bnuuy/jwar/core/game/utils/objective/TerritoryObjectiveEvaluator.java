@@ -43,4 +43,20 @@ public class TerritoryObjectiveEvaluator implements ObjectiveEvaluator {
         // require a minimum number of troops per territory
         return true;
     }
+
+    /** Any territory counts, so all of them matter the same. */
+    @Override
+    public double interestIn(ClassicGamePlayer player, EObjectiveCard objective, ClassicGameCountry country) {
+        return 1.0;
+    }
+
+    @Override
+    public int conquestsMissing(ClassicGamePlayer player, EObjectiveCard objective) {
+        return Math.max(0, objective.getTerritoryCount() - player.getOwnedCountries().size());
+    }
+
+    @Override
+    public int garrisonWanted(ClassicGamePlayer player, EObjectiveCard objective) {
+        return Math.max(1, objective.getMinTroopsPerTerritory());
+    }
 }

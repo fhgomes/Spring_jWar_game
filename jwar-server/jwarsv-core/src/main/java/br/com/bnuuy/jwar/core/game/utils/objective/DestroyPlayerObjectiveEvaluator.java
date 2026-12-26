@@ -1,5 +1,6 @@
 package br.com.bnuuy.jwar.core.game.utils.objective;
 
+import br.com.bnuuy.jwar.core.game.domain.ClassicGameCountry;
 import br.com.bnuuy.jwar.core.game.domain.ClassicGamePlayer;
 import br.com.bnuuy.jwar.core.game.map.EGameColors;
 import br.com.bnuuy.jwar.core.game.map.EObjectiveCard;
@@ -45,6 +46,23 @@ public class DestroyPlayerObjectiveEvaluator implements ObjectiveEvaluator {
             return objective.getDescription();
         }
         return FALLBACK.getDescription() + " (" + reason + ")";
+    }
+
+    /** Only the target's territories count; with the card replaced, any territory does. */
+    @Override
+    public double interestIn(ClassicGamePlayer player, EObjectiveCard objective, ClassicGameCountry country) {
+        if (fallbackReason(player, objective) != null) {
+            return fallbackEvaluator.interestIn(player, FALLBACK, country);
+        }
+        return country.getOwner() == playersByColor.get(objective.getTargetPlayerColor()) ? 1.0 : 0.0;
+    }
+
+    @Override
+    public int conquestsMissing(ClassicGamePlayer player, EObjectiveCard objective) {
+        if (fallbackReason(player, objective) != null) {
+            return fallbackEvaluator.conquestsMissing(player, FALLBACK);
+        }
+        return playersByColor.get(objective.getTargetPlayerColor()).getOwnedCountries().size();
     }
 
     /** Why the card no longer applies, or null while the target can still be destroyed by the player. */
