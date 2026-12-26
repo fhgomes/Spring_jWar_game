@@ -45,15 +45,42 @@ Rotas existentes mantidas: `POST /api/rooms`, `GET /api/rooms?status=open`, `GET
 Mudanças:
 
 - `RoomDetail` ganha `activeMatchId` (uuid ou ausente): a partida em andamento ou a última encerrada da sala.
-- `RoomMemberDto` ganha `bot` (boolean). Campos: `userId`, `displayName`, `color`, `isHost`, `bot`, `joinedAt`.
+- `RoomMemberDto` ganha `bot` (boolean) e `botLevel` (`EASY`, `MEDIUM` ou `HARD`; ausente para pessoas).
+  Campos: `userId`, `displayName`, `color`, `isHost`, `bot`, `botLevel`, `joinedAt`.
 - `GET /api/rooms/{id}/messages` → lista de `RoomMessageDto` (`id`, `senderId`, `senderName`, `text`, `sentAt`),
   as 50 mais recentes em ordem cronológica.
 - `POST /api/rooms/{id}/bots` (só o host, sala `OPEN`) → `RoomDetail`. Adiciona um bot com nome próprio
   ("Bot Napoleão", "Bot Cleópatra"...) e a primeira cor livre. Sala cheia → `400 ROOM_FULL`.
+  Corpo opcional `{ "level": "EASY" | "MEDIUM" | "HARD" }` (maiúsculas ou minúsculas); sem corpo o bot é
+  `MEDIUM`. Outro valor → `400 INVALID_BOT_LEVEL`. O nível é do assento na sala, não do personagem.
 - `DELETE /api/rooms/{id}/bots/{userId}` (só o host) → `RoomDetail`.
 - `maxPlayers` aceita 3 a 6. Partida exige 3 a 6 membros (humanos + bots).
 - `GET /api/me/matches` → `MatchSummary[]`, agora com `roomName`; a tela usa para "continuar partida".
 - Evento `MATCH_STARTED` em `/topic/rooms/{id}`: payload com `matchId`.
+
+### 4.1 Níveis de bot
+
+Todo bot joga só com o que uma pessoa na mesa vê: o tabuleiro, quantas cartas cada um tem e a própria
+carta de objetivo. Nenhum nível olha a mão ou o objetivo dos outros.
+
+| Nível | Como joga |
+|---|---|
+| `EASY` | Conta exércitos em vez de chances (ataca se tem mais que o defensor), espalha os exércitos novos por três frentes ao acaso, ataca pouco por turno e quase não liga para o objetivo. |
+| `MEDIUM` | Conhece as chances dos dados e joga pelo objetivo, mas aceita brigas ruins, gasta exércitos à toa, divide os novos em duas frentes e não reforça as fronteiras dos continentes que tem. |
+| `HARD` | Joga pelo objetivo, põe os exércitos onde rendem mais, reforça a fronteira dos continentes que tem, poupa exércitos para o que a carta pede e ataca quem está a até 3 conquistas de fechar alguma carta (deduzido do tabuleiro e da lista de cartas, que é pública). |
+
+O objetivo não manda desde a primeira rodada, senão a carta vira segredo aberto: o peso dele é zero nos
+primeiros ataques, cresce com as rodadas e só fica total quando o objetivo está ao alcance. Da rodada 18
+em diante todos aceitam chances cada vez piores, para as pilhas serem gastas e a partida acabar.
+
+Medido em partidas só de bots na calibragem de 2026-12-26: com um bot de cada nível na mesa, em 900
+partidas, `EASY` venceu 15%, `MEDIUM` 35% e `HARD` 49%; em mesa de quatro, dois `HARD` venceram dois `MEDIUM`
+em 70% de 800 partidas. Bots `HARD` com carta de destruir um exército miraram o alvo em 34% dos ataques até
+a rodada 3 (o mesmo que em qualquer outro adversário) e em 45% daí até a rodada 12. `BotLeagueTest` repete
+as duas medições em amostra menor a cada build, exige a ordem `HARD` > `MEDIUM` > `EASY` e grava os números
+em `jwar-server/jwarsv-core/build/bot-league.txt` e `bot-focus.txt`.
+
+`PlayerSnapshot` ganha `botLevel` (ausente para pessoas).
 
 ## 5. Partida
 

@@ -1,7 +1,9 @@
 package br.com.bnuuy.jwar.server.api;
 
+import br.com.bnuuy.jwar.core.game.bot.EBotLevel;
 import br.com.bnuuy.jwar.server.auth.CurrentUser;
 import br.com.bnuuy.jwar.server.domain.RoomStatus;
+import br.com.bnuuy.jwar.server.dto.AddBotRequest;
 import br.com.bnuuy.jwar.server.dto.CreateRoomRequest;
 import br.com.bnuuy.jwar.server.dto.JoinRoomRequest;
 import br.com.bnuuy.jwar.server.dto.RoomDetail;
@@ -10,6 +12,7 @@ import br.com.bnuuy.jwar.server.dto.RoomSummary;
 import br.com.bnuuy.jwar.server.dto.SendMessageRequest;
 import br.com.bnuuy.jwar.server.dto.StartMatchResponse;
 import br.com.bnuuy.jwar.server.dto.UpdateMemberColorRequest;
+import br.com.bnuuy.jwar.server.exception.BadRequestException;
 import br.com.bnuuy.jwar.server.service.MatchService;
 import br.com.bnuuy.jwar.server.service.RoomService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -96,8 +99,21 @@ public class RoomController {
 
     @Operation(summary = "Host-only: add a bot to an open room")
     @PostMapping("/{id}/bots")
-    public RoomDetail addBot(@PathVariable UUID id) {
-        return roomService.addBot(id, currentUser.userId());
+    public RoomDetail addBot(@PathVariable UUID id, @RequestBody(required = false) AddBotRequest request) {
+        return roomService.addBot(id, currentUser.userId(), botLevel(request));
+    }
+
+    /** The level asked for; medium when the request does not say. */
+    private EBotLevel botLevel(AddBotRequest request) {
+        if (request == null || request.level() == null || request.level().isBlank()) {
+            return EBotLevel.standard();
+        }
+        for (EBotLevel level : EBotLevel.values()) {
+            if (level.name().equalsIgnoreCase(request.level().trim())) {
+                return level;
+            }
+        }
+        throw new BadRequestException("Nível de bot inválido: use EASY, MEDIUM ou HARD", "INVALID_BOT_LEVEL");
     }
 
     @Operation(summary = "Host-only: remove a bot from the room")

@@ -1,9 +1,12 @@
 package br.com.bnuuy.jwar.server.domain;
 
+import br.com.bnuuy.jwar.core.game.bot.EBotLevel;
 import jakarta.persistence.Column;
 import jakarta.persistence.Embeddable;
 import jakarta.persistence.EmbeddedId;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
@@ -41,6 +44,11 @@ public class RoomMember {
 
     @Column(name = "joined_at", nullable = false)
     private Instant joinedAt;
+
+    /** How well the bot in this seat plays; null when the member is a person. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "bot_level", length = 10)
+    private EBotLevel botLevel;
 
     public UUID getUserId() {
         return id != null ? id.getUserId() : null;

@@ -107,6 +107,7 @@ public class GameStateMapper {
             player.getColor() == null ? null : player.getColor().name(),
             player.getPlaySeq(),
             info.bot(),
+            info.botLevel() == null ? null : info.botLevel().name(),
             session.getGame().getTroopsToDeploy(player.getPlaySeq()),
             player.getCardCount(),
             territories,

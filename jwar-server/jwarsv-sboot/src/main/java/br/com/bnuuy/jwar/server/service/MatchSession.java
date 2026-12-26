@@ -3,6 +3,7 @@ package br.com.bnuuy.jwar.server.service;
 import br.com.bnuuy.jwar.core.game.ClassicGame;
 import br.com.bnuuy.jwar.core.game.bot.BotAction;
 import br.com.bnuuy.jwar.core.game.bot.ClassicGameBot;
+import br.com.bnuuy.jwar.core.game.bot.EBotLevel;
 import br.com.bnuuy.jwar.core.game.domain.ClassicGameCountry;
 import br.com.bnuuy.jwar.server.dto.MatchLogEntry;
 import java.time.Instant;
@@ -29,7 +30,8 @@ public class MatchSession {
     static final int LOG_CAPACITY = 40;
 
     /** Who plays at a position. Captured when the match starts, so no database is needed to show a match. */
-    public record PlayerInfo(int seq, UUID userId, String displayName, boolean bot) {}
+    /** {@code botLevel} is how well a bot plays; null for a person. */
+    public record PlayerInfo(int seq, UUID userId, String displayName, boolean bot, EBotLevel botLevel) {}
 
     @Getter
     private final UUID matchId;
@@ -161,7 +163,8 @@ public class MatchSession {
     public BotAction nextBotAction() {
         int seq = game.getCurrentPlayer();
         if (bot == null || botSeq != seq || botRound != game.getRound()) {
-            bot = new ClassicGameBot(game, seq);
+            EBotLevel level = playersBySeq.get(seq).botLevel();
+            bot = new ClassicGameBot(game, seq, level == null ? EBotLevel.standard() : level);
             botSeq = seq;
             botRound = game.getRound();
             botCommands = 0;

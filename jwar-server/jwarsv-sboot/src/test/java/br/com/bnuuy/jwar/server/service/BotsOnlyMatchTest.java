@@ -3,6 +3,7 @@ package br.com.bnuuy.jwar.server.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import br.com.bnuuy.jwar.core.game.bot.EBotLevel;
 import br.com.bnuuy.jwar.server.domain.Match;
 import br.com.bnuuy.jwar.server.domain.MatchStatus;
 import br.com.bnuuy.jwar.server.domain.RoomStatus;
@@ -58,8 +59,9 @@ class BotsOnlyMatchTest {
         // The host is a bot too, so no turn waits for a person.
         User host = newUser("Bot Anfitrião", BotDirectory.PROVIDER);
         UUID roomId = roomService.createRoom(host.getId(), new CreateRoomRequest("Só bots", 3, null)).id();
-        roomService.addBot(roomId, host.getId());
-        roomService.addBot(roomId, host.getId());
+        // One bot of each level: the host has none and plays at the standard one.
+        roomService.addBot(roomId, host.getId(), EBotLevel.EASY);
+        roomService.addBot(roomId, host.getId(), EBotLevel.HARD);
 
         UUID matchId = matchService.startMatch(roomId, host.getId());
 
@@ -93,10 +95,10 @@ class BotsOnlyMatchTest {
         User bia = newUser("Bia", "guest");
         UUID roomId = roomService.createRoom(ana.getId(), new CreateRoomRequest("Sala da Ana", 3, null)).id();
 
-        assertThatThrownBy(() -> roomService.addBot(roomId, bia.getId())).isInstanceOf(ForbiddenException.class);
+        assertThatThrownBy(() -> roomService.addBot(roomId, bia.getId(), EBotLevel.MEDIUM)).isInstanceOf(ForbiddenException.class);
 
-        roomService.addBot(roomId, ana.getId());
-        RoomDetail full = roomService.addBot(roomId, ana.getId());
+        roomService.addBot(roomId, ana.getId(), EBotLevel.MEDIUM);
+        RoomDetail full = roomService.addBot(roomId, ana.getId(), EBotLevel.MEDIUM);
 
         assertThat(full.status()).isEqualTo(RoomStatus.FULL);
         assertThat(full.activeMatchId()).isNull();
@@ -104,7 +106,7 @@ class BotsOnlyMatchTest {
         assertThat(full.members()).extracting(RoomMemberDto::displayName)
             .containsExactly("Ana", "Bot Napoleão", "Bot Cleópatra");
         assertThat(full.members()).extracting(RoomMemberDto::color).doesNotHaveDuplicates();
-        assertThatThrownBy(() -> roomService.addBot(roomId, ana.getId()))
+        assertThatThrownBy(() -> roomService.addBot(roomId, ana.getId(), EBotLevel.MEDIUM))
             .isInstanceOf(BadRequestException.class)
             .extracting(ex -> ((BadRequestException) ex).getCode()).isEqualTo("ROOM_FULL");
 

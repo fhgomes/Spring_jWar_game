@@ -36,6 +36,7 @@ export function RoomMemberList({
             key={m.userId}
             data-testid="room-member"
             data-bot={m.bot ? 'true' : 'false'}
+            data-bot-level={m.botLevel}
             className={cn('flex items-center gap-3 p-3', isMe && 'bg-table-700/40')}
           >
             <span
@@ -59,6 +60,7 @@ export function RoomMemberList({
                 {m.bot && (
                   <span className="inline-flex items-center rounded-full bg-sky-500/20 px-2 py-0.5 font-medium text-sky-200">
                     {t('room.bot_tag')}
+                    {m.botLevel && ` · ${t(`room.bot_level.${m.botLevel}`)}`}
                   </span>
                 )}
                 {isHost && (

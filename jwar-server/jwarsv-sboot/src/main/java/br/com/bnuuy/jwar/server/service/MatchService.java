@@ -2,6 +2,7 @@ package br.com.bnuuy.jwar.server.service;
 
 import br.com.bnuuy.jwar.core.game.ClassicGame;
 import br.com.bnuuy.jwar.core.game.ClassicGameLobby;
+import br.com.bnuuy.jwar.core.game.bot.EBotLevel;
 import br.com.bnuuy.jwar.core.game.domain.AttackResultVO;
 import br.com.bnuuy.jwar.core.game.domain.ClassicGamePlayer;
 import br.com.bnuuy.jwar.core.game.map.EGameColors;
@@ -28,6 +29,7 @@ import br.com.bnuuy.jwar.server.repository.UserRepository;
 import br.com.bnuuy.jwar.server.service.MatchSession.PlayerInfo;
 import br.com.bnuuy.jwar.server.ws.GameEventPublisher;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -93,10 +95,17 @@ public class MatchService {
         }
         lobby.startMatch();
 
+        Map<UUID, EBotLevel> botLevels = new HashMap<>();
+        room.getMembers().stream()
+            .filter(member -> member.getBotLevel() != null)
+            .forEach(member -> botLevels.put(member.getUserId(), member.getBotLevel()));
         List<PlayerInfo> players = new ArrayList<>();
         for (ClassicGamePlayer player : game.getPlayers()) {
             User user = usersById.get(UUID.fromString(player.getUserId()));
-            players.add(new PlayerInfo(player.getPlaySeq(), user.getId(), displayName(user), BotDirectory.isBot(user)));
+            boolean bot = BotDirectory.isBot(user);
+            // A bot seated before levels existed has none: it plays at the standard one.
+            EBotLevel level = bot ? botLevels.getOrDefault(user.getId(), EBotLevel.standard()) : null;
+            players.add(new PlayerInfo(player.getPlaySeq(), user.getId(), displayName(user), bot, level));
         }
         MatchSession session = new MatchSession(roomId, game, players);
         session.log("A partida começou. Na primeira rodada cada jogador só coloca exércitos.");

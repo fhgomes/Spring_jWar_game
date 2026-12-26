@@ -13,9 +13,10 @@ import { Button } from '@/components/ui/Button';
 import { Modal } from '@/components/ui/Modal';
 import { Spinner } from '@/components/ui/Spinner';
 import { ColorPicker } from '@/components/rooms/ColorPicker';
+import { BotLevelPicker } from '@/components/rooms/BotLevelPicker';
 import { RoomMemberList } from '@/components/rooms/RoomMemberList';
 import { RoomChat } from '@/components/rooms/RoomChat';
-import type { ArmyColor, RoomDetail, StartMatchResponse } from '@/types/api';
+import type { ArmyColor, BotLevel, RoomDetail, StartMatchResponse } from '@/types/api';
 
 /** Contract §4: a match takes 3 to 6 members (humans + bots). */
 const MIN_PLAYERS = 3;
@@ -31,6 +32,7 @@ export default function RoomPage() {
 
   const { data: room, isLoading, error } = useRoom(roomId);
   const [leaveOpen, setLeaveOpen] = useState(false);
+  const [botLevel, setBotLevel] = useState<BotLevel>('MEDIUM');
 
   const setRoom = (detail: RoomDetail) => queryClient.setQueryData(['room', roomId], detail);
   const reportError = (err: unknown) => {
@@ -73,8 +75,8 @@ export default function RoomPage() {
   });
 
   const addBotMutation = useMutation({
-    mutationFn: async () => {
-      const { data } = await apiClient.post<RoomDetail>(`/rooms/${roomId}/bots`);
+    mutationFn: async (level: BotLevel) => {
+      const { data } = await apiClient.post<RoomDetail>(`/rooms/${roomId}/bots`, { level });
       return data;
     },
     onSuccess: setRoom,
@@ -190,19 +192,28 @@ export default function RoomPage() {
                   removingBotId={removeBotMutation.isPending ? removeBotMutation.variables : null}
                 />
                 {isHost && isOpen && (
-                  <div className="mt-3 flex flex-wrap items-center gap-3">
-                    <Button
-                      data-testid="add-bot"
-                      variant="secondary"
-                      size="lg"
-                      onClick={() => addBotMutation.mutate()}
-                      disabled={roomIsFull}
-                      loading={addBotMutation.isPending}
-                      leftIcon={<Bot className="h-5 w-5" />}
-                    >
-                      {t('room.add_bot')}
-                    </Button>
-                    {roomIsFull && <p className="text-sm text-table-200">{t('room.room_full')}</p>}
+                  <div className="mt-3 space-y-3">
+                    {!roomIsFull && (
+                      <BotLevelPicker
+                        value={botLevel}
+                        onChange={setBotLevel}
+                        disabled={addBotMutation.isPending}
+                      />
+                    )}
+                    <div className="flex flex-wrap items-center gap-3">
+                      <Button
+                        data-testid="add-bot"
+                        variant="secondary"
+                        size="lg"
+                        onClick={() => addBotMutation.mutate(botLevel)}
+                        disabled={roomIsFull}
+                        loading={addBotMutation.isPending}
+                        leftIcon={<Bot className="h-5 w-5" />}
+                      >
+                        {t('room.add_bot')}
+                      </Button>
+                      {roomIsFull && <p className="text-sm text-table-200">{t('room.room_full')}</p>}
+                    </div>
                   </div>
                 )}
               </div>

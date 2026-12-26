@@ -1,10 +1,11 @@
 package br.com.bnuuy.jwar.server.service;
 
+import br.com.bnuuy.jwar.core.game.bot.EBotLevel;
 import br.com.bnuuy.jwar.core.game.map.EGameColors;
 import br.com.bnuuy.jwar.server.api.mapper.RoomMapper;
 import br.com.bnuuy.jwar.server.domain.Room;
-import br.com.bnuuy.jwar.server.domain.RoomMember;
 import br.com.bnuuy.jwar.server.domain.RoomMember.RoomMemberId;
+import br.com.bnuuy.jwar.server.domain.RoomMember;
 import br.com.bnuuy.jwar.server.domain.RoomMessage;
 import br.com.bnuuy.jwar.server.domain.RoomStatus;
 import br.com.bnuuy.jwar.server.domain.User;
@@ -264,7 +265,7 @@ public class RoomService {
     }
 
     @Transactional
-    public RoomDetail addBot(UUID roomId, UUID actingUserId) {
+    public RoomDetail addBot(UUID roomId, UUID actingUserId, EBotLevel level) {
         Room room = loadRoom(roomId);
         ensureHost(room, actingUserId);
         if (room.getMembers().size() >= room.getMaxPlayers()) {
@@ -290,6 +291,7 @@ public class RoomService {
         member.setRoom(room);
         member.setColor(color);
         member.setHost(false);
+        member.setBotLevel(level);
         member.setJoinedAt(Instant.now());
         room.getMembers().add(member);
         if (room.getMembers().size() == room.getMaxPlayers()) {

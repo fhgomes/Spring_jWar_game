@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { Bot, Layers, MapPin } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { armyHex } from '@/types/game';
-import type { PlayerSnapshot } from '@/types/api';
+import type { BotLevel, PlayerSnapshot } from '@/types/api';
 
 interface Props {
   players: PlayerSnapshot[];
@@ -15,6 +15,8 @@ interface Props {
 /** Every player: colour, territories, cards, whose turn it is, who is out. */
 export function PlayerStrip({ players, currentTurnUserId, viewerId, orientation }: Props) {
   const { t } = useTranslation();
+  const botLabel = (level?: BotLevel) =>
+    level ? `${t('room.bot_tag')} · ${t(`room.bot_level.${level}`)}` : t('room.bot_tag');
   const ordered = [...players].sort((a, b) => a.seq - b.seq);
 
   return (
@@ -55,7 +57,20 @@ export function PlayerStrip({ players, currentTurnUserId, viewerId, orientation 
               {p.displayName}
             </span>
             {isMe && <span className="text-army-yellow">({t('common.you').toLowerCase()})</span>}
-            {p.bot && <Bot className="h-3.5 w-3.5 shrink-0 text-sky-300" aria-label={t('room.bot_tag')} />}
+            {p.bot && (
+              <span
+                className="flex shrink-0 items-center gap-0.5 text-sky-300"
+                title={botLabel(p.botLevel)}
+                data-bot-level={p.botLevel}
+              >
+                <Bot className="h-3.5 w-3.5" aria-label={botLabel(p.botLevel)} />
+                {p.botLevel && (
+                  <span className="text-[0.65rem] font-semibold uppercase" aria-hidden="true">
+                    {t(`room.bot_level.${p.botLevel}`).charAt(0)}
+                  </span>
+                )}
+              </span>
+            )}
             {p.eliminated ? (
               <span className="font-medium text-red-300">{t('match.eliminated')}</span>
             ) : (

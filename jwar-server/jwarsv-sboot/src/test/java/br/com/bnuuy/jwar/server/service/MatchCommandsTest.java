@@ -48,7 +48,7 @@ class MatchCommandsTest {
         }
         game.startMatch(lobby);
         List<PlayerInfo> players = game.getPlayers().stream()
-            .map(p -> new PlayerInfo(p.getPlaySeq(), UUID.fromString(p.getUserId()), p.getNickName(), false))
+            .map(p -> new PlayerInfo(p.getPlaySeq(), UUID.fromString(p.getUserId()), p.getNickName(), false, null))
             .toList();
         session = new MatchSession(UUID.randomUUID(), game, players);
     }

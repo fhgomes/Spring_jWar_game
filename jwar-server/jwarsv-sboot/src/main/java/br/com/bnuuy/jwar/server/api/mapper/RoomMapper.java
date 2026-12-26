@@ -56,6 +56,7 @@ public class RoomMapper {
                 m.getColor(),
                 m.isHost(),
                 BotDirectory.isBot(usersById.get(m.getUserId())),
+                m.getBotLevel() == null ? null : m.getBotLevel().name(),
                 m.getJoinedAt()
             ))
             .toList();

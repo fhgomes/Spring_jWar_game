@@ -128,6 +128,17 @@
     "no_color": "Sem cor",
     "bot_tag": "Bot",
     "add_bot": "Adicionar bot",
+    "bot_level_label": "Nível do próximo bot",
+    "bot_level": {
+      "EASY": "Fácil",
+      "MEDIUM": "Médio",
+      "HARD": "Difícil"
+    },
+    "bot_level_hint": {
+      "EASY": "Ataca sempre que tem mais exércitos, espalha as tropas e quase não liga para o objetivo.",
+      "MEDIUM": "Calcula as chances e joga pelo objetivo, mas arrisca demais e deixa os continentes abertos.",
+      "HARD": "Joga pelo objetivo sem entregar a carta, protege os continentes e vai atrás de quem está perto de ganhar."
+    },
     "remove_bot": "Remover bot",
     "remove_bot_aria": "Remover {{name}}",
     "room_full": "A sala está cheia.",

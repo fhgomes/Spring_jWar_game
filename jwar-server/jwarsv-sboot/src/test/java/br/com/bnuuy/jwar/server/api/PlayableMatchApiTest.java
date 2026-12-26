@@ -80,14 +80,19 @@ class PlayableMatchApiTest {
         String roomId = room.get("id").asText();
         assertThat(room.has("activeMatchId")).isFalse();
 
+        // A bot nobody chose a level for plays at the medium one.
         mockMvc.perform(authed(post("/api/rooms/" + roomId + "/bots"), token)).andExpect(status().isOk());
-        JsonNode full = json(mockMvc.perform(authed(post("/api/rooms/" + roomId + "/bots"), token))
+        JsonNode full = json(mockMvc.perform(authed(post("/api/rooms/" + roomId + "/bots"), token)
+                .content("{\"level\":\"hard\"}"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.members.length()").value(3))
             .andExpect(jsonPath("$.members[0].bot").value(false))
             .andExpect(jsonPath("$.members[0].isHost").value(true))
+            .andExpect(jsonPath("$.members[0].botLevel").doesNotExist())
             .andExpect(jsonPath("$.members[1].bot").value(true))
             .andExpect(jsonPath("$.members[1].displayName").value("Bot Napoleão"))
+            .andExpect(jsonPath("$.members[1].botLevel").value("MEDIUM"))
+            .andExpect(jsonPath("$.members[2].botLevel").value("HARD"))
             .andReturn());
         String myColor = full.at("/members/0/color").asText();
         mockMvc.perform(authed(post("/api/rooms/" + roomId + "/bots"), token))
@@ -97,7 +102,12 @@ class PlayableMatchApiTest {
         mockMvc.perform(authed(delete("/api/rooms/" + roomId + "/bots/" + cleopatra), token))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.members.length()").value(2));
-        mockMvc.perform(authed(post("/api/rooms/" + roomId + "/bots"), token)).andExpect(status().isOk());
+        mockMvc.perform(authed(post("/api/rooms/" + roomId + "/bots"), token).content("{\"level\":\"genius\"}"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("INVALID_BOT_LEVEL"));
+        mockMvc.perform(authed(post("/api/rooms/" + roomId + "/bots"), token).content("{\"level\":\"EASY\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.members[2].botLevel").value("EASY"));
 
         mockMvc.perform(authed(post("/api/rooms/" + roomId + "/messages"), token).content("{\"text\":\"oi\"}"))
             .andExpect(status().isCreated());
@@ -141,6 +151,14 @@ class PlayableMatchApiTest {
         JsonNode mePlayer = player(state, me);
         assertThat(mePlayer.get("color").asText()).isEqualTo(myColor);
         assertThat(mePlayer.get("bot").asBoolean()).isFalse();
+        assertThat(mePlayer.has("botLevel")).isFalse();
+        List<String> botLevels = new ArrayList<>();
+        state.get("players").forEach(seat -> {
+            if (seat.get("bot").asBoolean()) {
+                botLevels.add(seat.get("botLevel").asText());
+            }
+        });
+        assertThat(botLevels).containsExactlyInAnyOrder("MEDIUM", "EASY");
         assertThat(mePlayer.get("territoryCount").asInt()).isEqualTo(14);
 
         mockMvc.perform(authed(post("/api/matches/" + matchId + "/end-phase"), token))

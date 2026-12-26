@@ -47,12 +47,17 @@ export interface RoomSummary {
   createdAt: string;
 }
 
+/** How well a bot plays. */
+export type BotLevel = 'EASY' | 'MEDIUM' | 'HARD';
+
 export interface RoomMemberDto {
   userId: string;
   displayName: string;
   color: ArmyColor | null;
   isHost: boolean;
   bot: boolean;
+  /** Only for bots. */
+  botLevel?: BotLevel;
   joinedAt: string;
 }
 
@@ -109,6 +114,8 @@ export interface PlayerSnapshot {
   color: ArmyColor;
   seq: number;
   bot: boolean;
+  /** Only for bots. */
+  botLevel?: BotLevel;
   troopsAvailable: number;
   cardCount: number;
   territoryCount: number;
