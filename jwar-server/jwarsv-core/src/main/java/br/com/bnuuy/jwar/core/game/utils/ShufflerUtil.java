@@ -7,7 +7,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
-import java.util.random.RandomGenerator;
+import java.util.concurrent.ThreadLocalRandom;
 
 public class ShufflerUtil {
 
@@ -32,8 +32,9 @@ public class ShufflerUtil {
 	}
 
 	public static int rollDice() {
-		RandomGenerator random = RandomGenerator.getDefault();
-		return random.nextInt(1, 7);
+		// ThreadLocalRandom lives in java.base. RandomGenerator.getDefault() needs the jdk.random
+		// module, which slim JRE images do not ship: every attack failed there.
+		return ThreadLocalRandom.current().nextInt(1, 7);
 	}
 
 	public static void orderDices(int[] rollsPos) {
