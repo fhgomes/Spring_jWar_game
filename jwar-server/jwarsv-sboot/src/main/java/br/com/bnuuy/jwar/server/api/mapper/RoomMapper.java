@@ -1,5 +1,7 @@
 package br.com.bnuuy.jwar.server.api.mapper;
 
+import br.com.bnuuy.jwar.server.domain.Match;
+import br.com.bnuuy.jwar.server.domain.MatchStatus;
 import br.com.bnuuy.jwar.server.domain.Room;
 import br.com.bnuuy.jwar.server.domain.RoomMember;
 import br.com.bnuuy.jwar.server.domain.User;
@@ -7,7 +9,9 @@ import br.com.bnuuy.jwar.server.dto.RoomDetail;
 import br.com.bnuuy.jwar.server.dto.RoomMemberDto;
 import br.com.bnuuy.jwar.server.dto.RoomMessageDto;
 import br.com.bnuuy.jwar.server.dto.RoomSummary;
+import br.com.bnuuy.jwar.server.repository.MatchRepository;
 import br.com.bnuuy.jwar.server.repository.UserRepository;
+import br.com.bnuuy.jwar.server.service.BotDirectory;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -19,7 +23,11 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class RoomMapper {
 
+    /** A room points at the match being played or, after it, at the last one that ended. */
+    private static final List<MatchStatus> SHOWN_MATCHES = List.of(MatchStatus.IN_PROGRESS, MatchStatus.FINISHED);
+
     private final UserRepository userRepository;
+    private final MatchRepository matchRepository;
 
     public RoomSummary toSummary(Room room) {
         String hostNick = userRepository.findById(room.getHostUserId())
@@ -47,6 +55,7 @@ public class RoomMapper {
                 usersById.containsKey(m.getUserId()) ? usersById.get(m.getUserId()).getDisplayName() : null,
                 m.getColor(),
                 m.isHost(),
+                BotDirectory.isBot(usersById.get(m.getUserId())),
                 m.getJoinedAt()
             ))
             .toList();
@@ -57,7 +66,10 @@ public class RoomMapper {
             room.getStatus(),
             room.getMaxPlayers(),
             members,
-            room.hasPassword()
+            room.hasPassword(),
+            matchRepository.findFirstByRoomIdAndStatusInOrderByStartedAtDesc(room.getId(), SHOWN_MATCHES)
+                .map(Match::getId)
+                .orElse(null)
         );
     }
 

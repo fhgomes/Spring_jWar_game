@@ -17,9 +17,12 @@ spring:
 logging:
   level:
     ROOT: WARN
-    br.com.bnuuy.jwar: INFO
+    # A match played by bots logs every dice roll at INFO: megabytes in a single test.
+    br.com.bnuuy.jwar: WARN
 
 app:
+  bots:
+    action-delay-ms: 0
   firebase:
     service-account-path: ""
   cors:

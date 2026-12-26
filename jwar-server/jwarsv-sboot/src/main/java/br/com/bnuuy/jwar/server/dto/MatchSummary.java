@@ -7,6 +7,7 @@ import java.util.UUID;
 public record MatchSummary(
     UUID matchId,
     UUID roomId,
+    String roomName,
     MatchStatus status,
     Instant startedAt,
     Instant finishedAt,

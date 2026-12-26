@@ -31,13 +31,13 @@ public class MatchController {
     private final MatchService matchService;
     private final CurrentUser currentUser;
 
-    @Operation(summary = "Snapshot of the current public game state")
+    @Operation(summary = "Snapshot of the match from the point of view of the caller")
     @GetMapping("/api/matches/{id}")
     public GameStateSnapshot get(@PathVariable("id") UUID matchId) {
         return matchService.getSnapshot(matchId, currentUser.userId());
     }
 
-    @Operation(summary = "Add troops to a country owned by the caller during the ADD_TROOPS phase")
+    @Operation(summary = "Place troops on a country owned by the caller during the ADD phase")
     @PostMapping("/api/matches/{id}/add-troops")
     public GameStateSnapshot addTroops(@PathVariable("id") UUID matchId,
                                        @Valid @RequestBody AddTroopsRequest request) {
@@ -52,7 +52,7 @@ public class MatchController {
             request.srcCountryCode(), request.tgtCountryCode());
     }
 
-    @Operation(summary = "Move troops between own contiguous territories during the MOVE_TROOPS phase")
+    @Operation(summary = "Move troops between own contiguous territories during the MOVE phase")
     @PostMapping("/api/matches/{id}/move-troops")
     public GameStateSnapshot moveTroops(@PathVariable("id") UUID matchId,
                                         @Valid @RequestBody MoveTroopsRequest request) {
@@ -60,13 +60,13 @@ public class MatchController {
             request.srcCountryCode(), request.tgtCountryCode(), request.qty());
     }
 
-    @Operation(summary = "End the current phase; from MOVE_TROOPS this also advances the turn")
+    @Operation(summary = "End the current phase; from MOVE (and from ADD in the first round) this also passes the turn")
     @PostMapping("/api/matches/{id}/end-phase")
     public GameStateSnapshot endPhase(@PathVariable("id") UUID matchId) {
         return matchService.endPhase(matchId, currentUser.userId());
     }
 
-    @Operation(summary = "Exchange a set of country cards for bonus troops during the ADD_TROOPS phase")
+    @Operation(summary = "Exchange three cards for bonus troops during the ADD phase")
     @PostMapping("/api/matches/{id}/exchange-cards")
     public ExchangeCardsResponse exchangeCards(@PathVariable("id") UUID matchId,
                                                @Valid @RequestBody ExchangeCardsRequest request) {

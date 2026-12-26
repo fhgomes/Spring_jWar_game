@@ -8,5 +8,6 @@ public record RoomMemberDto(
     String displayName,
     String color,
     boolean isHost,
+    boolean bot,
     Instant joinedAt
 ) {}

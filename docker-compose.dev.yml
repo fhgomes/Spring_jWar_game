@@ -53,6 +53,8 @@ services:
       DB_USERNAME: ${DB_USERNAME:-jwar}
       DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env.dev}
       APP_AUTH_MODE: guest
+      # Pause before each bot command; lower than the app default so a phone test does not drag.
+      APP_BOTS_ACTION_DELAY_MS: ${APP_BOTS_ACTION_DELAY_MS:-250}
       APP_AUTH_GUEST_SECRET: ${APP_AUTH_GUEST_SECRET:?set APP_AUTH_GUEST_SECRET in .env.dev}
       APP_BASE_URL: ${APP_BASE_URL:?set APP_BASE_URL in .env.dev}
       APP_CORS_ALLOWED_ORIGINS: ${APP_CORS_ALLOWED_ORIGINS:?set APP_CORS_ALLOWED_ORIGINS in .env.dev}

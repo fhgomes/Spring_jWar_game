@@ -78,6 +78,11 @@ spring:
 
 app:
   base-url: "${APP_BASE_URL:http://localhost:8080}"
+  auth:
+    # firebase (default) | guest. In guest mode a display name is enough (POST /api/auth/guest)
+    # and guest-secret (32+ chars) signs the session tokens.
+    mode: "${APP_AUTH_MODE:firebase}"
+    guest-secret: "${APP_AUTH_GUEST_SECRET:}"
   firebase:
     service-account-path: "${FB_SERVICE_ACCOUNT_PATH:${JWARSV_APP_FB_KEY:}}"
     project-id: "${FB_PROJECT_ID:}"
@@ -86,6 +91,9 @@ app:
   realtime:
     turn-timeout-seconds: 90
     replay-buffer-size: 50
+  bots:
+    # Pause before each command of a bot, so people can follow what it does.
+    action-delay-ms: "${APP_BOTS_ACTION_DELAY_MS:600}"
   rate-limit:
     register-per-minute: 5
     login-per-minute: 10

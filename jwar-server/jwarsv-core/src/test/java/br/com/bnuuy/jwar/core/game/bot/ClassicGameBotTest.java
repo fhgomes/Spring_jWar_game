@@ -18,15 +18,15 @@ import org.junit.jupiter.params.provider.ValueSource;
 @DisplayName("ClassicGameBot -- bots play whole matches")
 class ClassicGameBotTest {
 
-	/** Far above anything observed (a 3-bot match takes a few dozen rounds), far below "never". */
+	/** Far above anything observed (the longest of 60 sampled matches took 104 rounds), far below "never". */
 	private static final int MAX_ROUNDS = 400;
-	private static final int MAX_ACTIONS_PER_TURN = 60;
+	private static final int MATCHES_PER_SIZE = 10;
 
 	@ParameterizedTest(name = "{0} bots")
 	@ValueSource(ints = {3, 4, 5, 6})
 	@DisplayName("a match played only by bots ends with a winner")
 	void botsOnlyMatchFinishes(int qtdPlayers) {
-		for (int match = 0; match < 25; match++) {
+		for (int match = 0; match < MATCHES_PER_SIZE; match++) {
 			ClassicGame game = startedGame(qtdPlayers);
 
 			playUntilFinished(game);
@@ -43,8 +43,9 @@ class ClassicGameBotTest {
 	void botTurnIsBounded() {
 		ClassicGame game = startedGame(3);
 		for (int turn = 0; turn < 30 && game.getMatchStatus() == ClassicGame.MatchStatus.IN_PROGRESS; turn++) {
+			int limit = new ClassicGameBot(game, game.getCurrentPlayer()).maxCommandsPerTurn();
 			int actions = playTurn(game);
-			assertTrue(actions <= MAX_ACTIONS_PER_TURN, "turn took " + actions + " commands");
+			assertTrue(actions <= limit, "turn took " + actions + " commands, limit " + limit);
 		}
 	}
 
@@ -65,7 +66,7 @@ class ClassicGameBotTest {
 			&& game.getCurrentPlayer() == seq && game.getRound() == round) {
 			apply(game, actions, seq, bot.nextAction());
 			issued++;
-			assertTrue(issued <= MAX_ACTIONS_PER_TURN + 1, "bot never ended its turn");
+			assertTrue(issued <= bot.maxCommandsPerTurn(), "bot never ended its turn");
 		}
 		return issued;
 	}

@@ -88,10 +88,28 @@ public class RoomController {
         return ResponseEntity.status(HttpStatus.CREATED).body(dto);
     }
 
+    @Operation(summary = "The 50 most recent chat messages of the room, oldest first")
+    @GetMapping("/{id}/messages")
+    public List<RoomMessageDto> listMessages(@PathVariable UUID id) {
+        return roomService.listMessages(id, currentUser.userId());
+    }
+
+    @Operation(summary = "Host-only: add a bot to an open room")
+    @PostMapping("/{id}/bots")
+    public RoomDetail addBot(@PathVariable UUID id) {
+        return roomService.addBot(id, currentUser.userId());
+    }
+
+    @Operation(summary = "Host-only: remove a bot from the room")
+    @DeleteMapping("/{id}/bots/{userId}")
+    public RoomDetail removeBot(@PathVariable UUID id, @PathVariable UUID userId) {
+        return roomService.removeBot(id, currentUser.userId(), userId);
+    }
+
     @Operation(summary = "Host-only: start the match")
     @PostMapping("/{id}/start")
     public StartMatchResponse start(@PathVariable UUID id) {
-        return new StartMatchResponse(matchService.startMatch(id, currentUser.userId()).getId());
+        return new StartMatchResponse(matchService.startMatch(id, currentUser.userId()));
     }
 
     @SuppressWarnings("unused")

@@ -32,6 +32,7 @@ public class FirebaseAuthFilter extends OncePerRequestFilter {
         "/api/health",
         "/api/auth/register",
         "/api/auth/login",
+        "/api/auth/guest",
         "/swagger-ui/**",
         "/swagger-ui.html",
         "/v3/api-docs/**",

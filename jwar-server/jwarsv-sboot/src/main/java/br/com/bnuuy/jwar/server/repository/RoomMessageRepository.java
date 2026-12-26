@@ -10,4 +10,6 @@ import org.springframework.stereotype.Repository;
 public interface RoomMessageRepository extends JpaRepository<RoomMessage, UUID> {
 
     List<RoomMessage> findByRoomIdOrderBySentAtAsc(UUID roomId);
+
+    List<RoomMessage> findTop50ByRoomIdOrderBySentAtDesc(UUID roomId);
 }

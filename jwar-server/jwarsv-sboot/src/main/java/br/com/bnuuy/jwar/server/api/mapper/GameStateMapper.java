@@ -6,105 +6,137 @@ import br.com.bnuuy.jwar.core.game.domain.AttackResultVO;
 import br.com.bnuuy.jwar.core.game.domain.ClassicGameContinent;
 import br.com.bnuuy.jwar.core.game.domain.ClassicGameCountry;
 import br.com.bnuuy.jwar.core.game.domain.ClassicGamePlayer;
-import br.com.bnuuy.jwar.core.game.map.EClassicContinents;
+import br.com.bnuuy.jwar.core.game.map.CountriesBordersUtil;
 import br.com.bnuuy.jwar.core.game.map.EClassicCountries;
+import br.com.bnuuy.jwar.core.game.map.EClassicCountryCard;
+import br.com.bnuuy.jwar.core.game.utils.ExchangeCardsEvaluator;
 import br.com.bnuuy.jwar.server.domain.MatchStatus;
 import br.com.bnuuy.jwar.server.dto.AttackResultDto;
+import br.com.bnuuy.jwar.server.dto.CardSnapshot;
 import br.com.bnuuy.jwar.server.dto.ContinentSnapshot;
 import br.com.bnuuy.jwar.server.dto.CountrySnapshot;
 import br.com.bnuuy.jwar.server.dto.GameStateSnapshot;
 import br.com.bnuuy.jwar.server.dto.PlayerSnapshot;
-import br.com.bnuuy.jwar.server.repository.UserRepository;
-import java.util.ArrayList;
-import java.util.HashMap;
+import br.com.bnuuy.jwar.server.service.MatchSession;
+import br.com.bnuuy.jwar.server.service.MatchSession.PlayerInfo;
+import java.util.Comparator;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
-import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 /**
- * Translates the in-memory ClassicGame into immutable HTTP DTOs. This is the only
- * place that touches both the core engine and HTTP layer.
+ * Translates a match in memory into the immutable DTOs of the HTTP layer
+ * (specs/013-dev-playable/contract.md §5).
  */
 @Component
-@RequiredArgsConstructor
 public class GameStateMapper {
 
-    private final UserRepository userRepository;
-
-    public GameStateSnapshot toSnapshot(UUID matchId, ClassicGame game) {
-        if (game == null) {
-            return new GameStateSnapshot(matchId, MatchStatus.IN_PROGRESS, null, null,
-                List.of(), List.of(), List.of(), 0);
+    /**
+     * @param viewerUserId who is looking; {@code null}, or somebody who is not a player of
+     *                     the match, gets only what everybody at the table can see
+     */
+    public GameStateSnapshot toSnapshot(MatchSession session, UUID viewerUserId) {
+        session.getLock().lock();
+        try {
+            return build(session, viewerUserId);
+        } finally {
+            session.getLock().unlock();
         }
-        int qtdPlayers = game.getQtdPlayers();
-        Map<Integer, UUID> playerSeqToUserId = new HashMap<>();
-        List<PlayerSnapshot> playerSnapshots = new ArrayList<>();
-        for (int seq = 1; seq <= qtdPlayers; seq++) {
-            ClassicGamePlayer p = game.getPlayer(seq);
-            if (p == null) continue;
-            UUID userId = parseUserId(p.getUserId());
-            playerSeqToUserId.put(seq, userId);
-            String name = p.getNickName();
-            if (userId != null) {
-                name = userRepository.findById(userId)
-                    .map(br.com.bnuuy.jwar.server.domain.User::getDisplayName)
-                    .orElse(name);
-            }
-            String color = p.getColor() != null ? p.getColor().name() : null;
-            playerSnapshots.add(new PlayerSnapshot(
-                userId,
-                name,
-                color,
-                p.getAvailableTroops(),
-                p.getCardCount(),
-                p.getOwnedCountries() == null || p.getOwnedCountries().isEmpty()
-            ));
-        }
+    }
 
-        List<CountrySnapshot> countrySnapshots = new ArrayList<>();
-        java.util.Set<Integer> seenCodes = new java.util.HashSet<>();
-        for (EClassicCountries country : EClassicCountries.values()) {
-            if (!seenCodes.add(country.getCode())) continue;
-            ClassicGameCountry c = game.getCountry(country.getCode());
-            if (c == null) continue;
-            UUID ownerUserId = playerSeqToUserId.get(c.getOwnerCode());
-            countrySnapshots.add(new CountrySnapshot(
-                country.getCode(),
-                c.getCountry() != null ? c.getCountry().getName() : country.getName(),
-                country.getContinent().getCode(),
-                ownerUserId,
-                c.getTroopsCount()
-            ));
-        }
+    private GameStateSnapshot build(MatchSession session, UUID viewerUserId) {
+        ClassicGame game = session.getGame();
 
-        List<ContinentSnapshot> continentSnapshots = new ArrayList<>();
-        for (EClassicContinents continent : EClassicContinents.values()) {
-            ClassicGameContinent c = game.getContinent(continent.getCode());
-            if (c == null) continue;
-            UUID ownerUserId = playerSeqToUserId.get(c.getGamePlayerOwner());
-            continentSnapshots.add(new ContinentSnapshot(
+        List<PlayerSnapshot> players = game.getPlayers().stream()
+            .map(player -> toPlayer(session, player))
+            .toList();
+
+        List<CountrySnapshot> countries = game.getCountries().stream()
+            .sorted(Comparator.comparingInt((ClassicGameCountry country) -> country.getCountry().getCode()))
+            .map(country -> toCountry(session, country))
+            .toList();
+
+        List<ContinentSnapshot> continents = game.getContinents().stream()
+            .sorted(Comparator.comparingInt(ClassicGameContinent::getCode))
+            .map(continent -> new ContinentSnapshot(
                 continent.getCode(),
-                continent.getName(),
-                ownerUserId,
-                c.getAvailableTroopsCount()
-            ));
-        }
+                continent.getContinent().name(),
+                continent.getContinent().getName(),
+                continent.getContinent().getReward(),
+                session.userIdOf(continent.getGamePlayerOwner())))
+            .toList();
 
-        UUID currentTurnUserId = playerSeqToUserId.get(game.getCurrentPlayer());
-        String phase = phaseToString(game.getTurnPhase());
-        MatchStatus matchStatus = toServerMatchStatus(game.getMatchStatus());
+        ClassicGamePlayer winner = game.getWinner();
+        UUID winnerUserId = winner == null ? null : session.userIdOf(winner.getPlaySeq());
+        String winnerName = winner == null ? null : session.nameOf(winner.getPlaySeq());
+        String winnerObjective = winner == null ? null : game.describeObjective(winner);
+
+        PlayerInfo viewer = viewerUserId == null ? null : session.playerOf(viewerUserId).orElse(null);
+        ClassicGamePlayer me = viewer == null ? null : game.getPlayer(viewer.seq());
 
         return new GameStateSnapshot(
-            matchId,
-            matchStatus,
-            currentTurnUserId,
-            phase,
-            playerSnapshots,
-            countrySnapshots,
-            continentSnapshots,
-            game.getCurrentPlayer()
+            session.getMatchId(),
+            session.getRoomId(),
+            toServerMatchStatus(game.getMatchStatus()),
+            session.currentTurnUserId(),
+            phaseToString(game.getTurnPhase()),
+            game.getRound(),
+            players,
+            countries,
+            continents,
+            session.logEntries(),
+            winnerUserId,
+            winnerName,
+            winnerObjective,
+            me == null ? null : game.describeObjective(me),
+            me == null ? null : me.getCards().stream().map(this::toCard).toList(),
+            me == null ? null : game.getTroopsToDeploy(me.getPlaySeq()),
+            me == null ? null : game.mustExchangeCards(me.getPlaySeq()),
+            me == null ? null : !ExchangeCardsEvaluator.findExchangeableCards(me.getCards()).isEmpty(),
+            me == null ? null : game.getCardExchangeState().getCurrentPrize()
+        );
+    }
+
+    private PlayerSnapshot toPlayer(MatchSession session, ClassicGamePlayer player) {
+        PlayerInfo info = session.player(player.getPlaySeq());
+        int territories = player.getOwnedCountries().size();
+        return new PlayerSnapshot(
+            info.userId(),
+            info.displayName(),
+            player.getColor() == null ? null : player.getColor().name(),
+            player.getPlaySeq(),
+            info.bot(),
+            session.getGame().getTroopsToDeploy(player.getPlaySeq()),
+            player.getCardCount(),
+            territories,
+            territories == 0
+        );
+    }
+
+    private CountrySnapshot toCountry(MatchSession session, ClassicGameCountry country) {
+        EClassicCountries place = country.getCountry();
+        List<Integer> neighbors = CountriesBordersUtil.getBorders(place).stream()
+            .map(EClassicCountries::getCode)
+            .sorted()
+            .toList();
+        return new CountrySnapshot(
+            place.getCode(),
+            place.name(),
+            place.getName(),
+            place.getContinent().getCode(),
+            session.userIdOf(country.getOwnerCode()),
+            country.getTroopsCount(),
+            neighbors
+        );
+    }
+
+    /** The engine has no jokers yet; when it does, they come here with no country and shape JOKER. */
+    private CardSnapshot toCard(EClassicCountryCard card) {
+        return new CardSnapshot(
+            card.getCountry().getCode(),
+            card.getCountry().name(),
+            card.getCountry().getName(),
+            card.getShape().name()
         );
     }
 
@@ -123,9 +155,9 @@ public class GameStateMapper {
 
     public String phaseToString(int turnPhase) {
         return switch (turnPhase) {
-            case ClassicGameConstants.TURN_PHASE_ADD -> "ADD_TROOPS";
+            case ClassicGameConstants.TURN_PHASE_ADD -> "ADD";
             case ClassicGameConstants.TURN_PHASE_ATTACK -> "ATTACK";
-            case ClassicGameConstants.TURN_PHASE_MOVE -> "MOVE_TROOPS";
+            case ClassicGameConstants.TURN_PHASE_MOVE -> "MOVE";
             default -> "UNKNOWN";
         };
     }
@@ -139,16 +171,5 @@ public class GameStateMapper {
             case IN_PROGRESS -> MatchStatus.IN_PROGRESS;
             case FINISHED -> MatchStatus.FINISHED;
         };
-    }
-
-    private UUID parseUserId(String userId) {
-        if (userId == null || userId.isBlank()) {
-            return null;
-        }
-        try {
-            return UUID.fromString(userId);
-        } catch (IllegalArgumentException ex) {
-            return null;
-        }
     }
 }

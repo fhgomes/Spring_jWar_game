@@ -1,59 +1,67 @@
 package br.com.bnuuy.jwar.server.service;
 
-import br.com.bnuuy.jwar.core.exceptions.GameRulesException;
 import br.com.bnuuy.jwar.core.game.ClassicGame;
-import br.com.bnuuy.jwar.core.game.ClassicGameConstants;
 import br.com.bnuuy.jwar.core.game.ClassicGameLobby;
-import br.com.bnuuy.jwar.core.game.ClassicGamePActions;
 import br.com.bnuuy.jwar.core.game.domain.AttackResultVO;
-import br.com.bnuuy.jwar.core.game.domain.ClassicGameCountry;
 import br.com.bnuuy.jwar.core.game.domain.ClassicGamePlayer;
+import br.com.bnuuy.jwar.core.game.map.EGameColors;
 import br.com.bnuuy.jwar.core.game.utils.ClassicGameDist;
 import br.com.bnuuy.jwar.server.api.mapper.GameStateMapper;
 import br.com.bnuuy.jwar.server.domain.Match;
-import br.com.bnuuy.jwar.server.domain.MatchStatus;
 import br.com.bnuuy.jwar.server.domain.Room;
 import br.com.bnuuy.jwar.server.domain.RoomMember;
 import br.com.bnuuy.jwar.server.domain.RoomStatus;
 import br.com.bnuuy.jwar.server.domain.User;
 import br.com.bnuuy.jwar.server.dto.AttackResponse;
-import br.com.bnuuy.jwar.server.dto.AttackResultDto;
 import br.com.bnuuy.jwar.server.dto.ExchangeCardsResponse;
 import br.com.bnuuy.jwar.server.dto.GameEventType;
 import br.com.bnuuy.jwar.server.dto.GameStateSnapshot;
 import br.com.bnuuy.jwar.server.dto.MatchSummary;
+import br.com.bnuuy.jwar.server.dto.StartMatchResponse;
 import br.com.bnuuy.jwar.server.exception.BadRequestException;
 import br.com.bnuuy.jwar.server.exception.ForbiddenException;
+import br.com.bnuuy.jwar.server.exception.MatchLostException;
 import br.com.bnuuy.jwar.server.exception.NotFoundException;
 import br.com.bnuuy.jwar.server.repository.MatchRepository;
 import br.com.bnuuy.jwar.server.repository.RoomRepository;
 import br.com.bnuuy.jwar.server.repository.UserRepository;
+import br.com.bnuuy.jwar.server.service.MatchSession.PlayerInfo;
 import br.com.bnuuy.jwar.server.ws.GameEventPublisher;
-import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
+import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.locks.ReentrantLock;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+/**
+ * What a person can do with a match: start it, look at it and play their own turn
+ * (specs/013-dev-playable/contract.md §5). The rules are the engine's; the commands
+ * themselves are in {@link MatchCommands}, shared with the bots.
+ */
 @Service
 @RequiredArgsConstructor
 @Slf4j
 public class MatchService {
 
+    private static final String UNNAMED_PLAYER = "Jogador";
+
     private final RoomRepository roomRepository;
     private final MatchRepository matchRepository;
     private final UserRepository userRepository;
     private final MatchRegistry matchRegistry;
+    private final MatchStore matchStore;
+    private final MatchCommands commands;
+    private final BotTurnRunner botTurnRunner;
     private final RoomService roomService;
     private final GameStateMapper gameStateMapper;
     private final GameEventPublisher eventPublisher;
 
-    @Transactional
-    public Match startMatch(UUID roomId, UUID actingUserId) {
+    /** @return the id of the match that started */
+    public UUID startMatch(UUID roomId, UUID actingUserId) {
         Room room = roomService.loadRoom(roomId);
         roomService.ensureHost(room, actingUserId);
         if (room.getStatus() != RoomStatus.OPEN && room.getStatus() != RoomStatus.FULL) {
@@ -67,280 +75,131 @@ public class MatchService {
             throw new BadRequestException("Partida não pode ter mais de 6 jogadores", "TOO_MANY_PLAYERS");
         }
 
+        List<UUID> memberIds = room.getMembers().stream().map(RoomMember::getUserId).toList();
+        Map<UUID, User> usersById = userRepository.findAllById(memberIds).stream()
+            .collect(Collectors.toMap(User::getId, user -> user));
+
         ClassicGame game = new ClassicGame(new ClassicGameDist());
         ClassicGameLobby lobby = new ClassicGameLobby(game);
         for (RoomMember member : room.getMembers()) {
-            User user = userRepository.findById(member.getUserId())
-                .orElseThrow(() -> new NotFoundException("Usuário do membro não encontrado"));
-            ClassicGamePlayer corePlayer = new ClassicGamePlayer(user.getId().toString(), user.getDisplayName());
-            lobby.joinLobby(corePlayer);
+            User user = usersById.get(member.getUserId());
+            if (user == null) {
+                throw new NotFoundException("Usuário do membro não encontrado");
+            }
+            ClassicGamePlayer player = new ClassicGamePlayer(user.getId().toString(), displayName(user));
+            // The colour picked in the room is the colour on the board: the engine only draws for who has none.
+            player.setColor(EGameColors.valueOf(member.getColor()));
+            lobby.joinLobby(player);
         }
         lobby.startMatch();
 
-        Match match = new Match();
-        match.setId(game.getMatchId());
-        match.setRoomId(roomId);
-        match.setStatus(MatchStatus.IN_PROGRESS);
-        match.setStartedAt(Instant.now());
-        match.setCurrentPhase(gameStateMapper.phaseToString(game.getTurnPhase()));
-        match.setCurrentTurnUserId(resolveCurrentTurnUserId(game));
-        Match saved = matchRepository.save(match);
+        List<PlayerInfo> players = new ArrayList<>();
+        for (ClassicGamePlayer player : game.getPlayers()) {
+            User user = usersById.get(UUID.fromString(player.getUserId()));
+            players.add(new PlayerInfo(player.getPlaySeq(), user.getId(), displayName(user), BotDirectory.isBot(user)));
+        }
+        MatchSession session = new MatchSession(roomId, game, players);
+        session.log("A partida começou. Na primeira rodada cada jogador só coloca exércitos.");
+        session.log("Vez de " + session.nameOf(game.getCurrentPlayer()) + " (rodada " + game.getRound() + ").");
 
-        matchRegistry.register(saved.getId(), game);
-        room.setStatus(RoomStatus.IN_PROGRESS);
-        room.setStartedAt(Instant.now());
-        room.setUpdatedAt(Instant.now());
-        roomRepository.save(room);
+        UUID matchId = session.getMatchId();
+        UUID turnUserId = session.currentTurnUserId();
+        String phase = gameStateMapper.phaseToString(game.getTurnPhase());
+        matchStore.create(matchId, roomId, turnUserId, phase);
+        session.progressPersisted(turnUserId, phase);
+        matchRegistry.register(session);
 
-        GameStateSnapshot snapshot = gameStateMapper.toSnapshot(saved.getId(), game);
-        eventPublisher.publishRoomEvent(roomId, GameEventType.MATCH_STARTED, snapshot);
-        eventPublisher.publishMatchEvent(saved.getId(), GameEventType.MATCH_STARTED, snapshot);
-        log.info("Match started id={} room={}", saved.getId(), roomId);
-        return saved;
+        eventPublisher.publishRoomEvent(roomId, GameEventType.MATCH_STARTED, new StartMatchResponse(matchId));
+        eventPublisher.publishMatchEvent(matchId, GameEventType.MATCH_STARTED,
+            gameStateMapper.toSnapshot(session, null));
+        log.info("Match started id={} room={}", matchId, roomId);
+        botTurnRunner.nudge(matchId);
+        return matchId;
     }
 
-    @Transactional(readOnly = true)
+    /** Anyone signed in may watch a match; what is private to a player only goes to that player. */
     public GameStateSnapshot getSnapshot(UUID matchId, UUID userId) {
-        Match match = matchRepository.findById(matchId)
-            .orElseThrow(() -> new NotFoundException("Partida não encontrada"));
-        ensureParticipant(match, userId);
-        ClassicGame game = matchRegistry.get(matchId);
-        return gameStateMapper.toSnapshot(matchId, game);
+        return gameStateMapper.toSnapshot(requireSession(matchId), userId);
     }
 
-    @Transactional
     public GameStateSnapshot addTroops(UUID matchId, UUID userId, int countryCode, int qty) {
-        return runCommand(matchId, userId, (game, seq) -> {
-            ClassicGamePActions actions = new ClassicGamePActions(game);
-            if (game.getTurnPhase() != ClassicGameConstants.TURN_PHASE_ADD) {
-                throw new GameRulesException("Não é possível adicionar tropas fora da fase de adição");
-            }
-            actions.addTroops(seq, qty, countryCode);
-            return CommandResult.of(GameEventType.TROOPS_ADDED);
-        });
+        MatchSession session = requireSession(matchId);
+        commands.placeTroops(session, requirePlayer(session, userId), countryCode, qty);
+        return stateAfterCommand(session, userId);
     }
 
-    @Transactional
     public AttackResponse attack(UUID matchId, UUID userId, int srcCountryCode, int tgtCountryCode) {
-        ReentrantLock lock = matchRegistry.lockFor(matchId);
-        lock.lock();
-        try {
-            Match match = matchRepository.findById(matchId)
-                .orElseThrow(() -> new NotFoundException("Partida não encontrada"));
-            ensureParticipant(match, userId);
-            ClassicGame game = requireRegisteredGame(matchId);
-            int seq = resolvePlayerSeq(game, userId);
-            ClassicGamePActions actions = new ClassicGamePActions(game);
-            ClassicGameCountry beforeSrc = game.getCountry(srcCountryCode);
-            ClassicGameCountry beforeTgt = game.getCountry(tgtCountryCode);
-            int srcTroopsBefore = beforeSrc != null ? beforeSrc.getTroopsCount() : 0;
-            int tgtTroopsBefore = beforeTgt != null ? beforeTgt.getTroopsCount() : 0;
-            int srcOwnerBefore = beforeSrc != null ? beforeSrc.getOwnerCode() : -1;
-            int tgtOwnerBefore = beforeTgt != null ? beforeTgt.getOwnerCode() : -1;
-
-            actions.attack(seq, srcCountryCode, tgtCountryCode);
-
-            ClassicGameCountry afterSrc = game.getCountry(srcCountryCode);
-            ClassicGameCountry afterTgt = game.getCountry(tgtCountryCode);
-            int srcLoss = srcTroopsBefore - (afterSrc != null ? afterSrc.getTroopsCount() : 0);
-            int tgtLoss = tgtTroopsBefore - (afterTgt != null ? afterTgt.getTroopsCount() : 0);
-            if (srcLoss < 0) srcLoss = 0;
-            if (tgtLoss < 0) tgtLoss = 0;
-            boolean conquered = afterTgt != null && afterTgt.getOwnerCode() != tgtOwnerBefore
-                && afterTgt.getOwnerCode() == srcOwnerBefore;
-
-            AttackResultVO vo = AttackResultVO.builder()
-                .srcCountry(srcCountryCode)
-                .targetCountry(tgtCountryCode)
-                .attackers(new int[0])
-                .defense(new int[0])
-                .srcCountryLoss(srcLoss)
-                .targetCountryLoss(tgtLoss)
-                .conquered(conquered)
-                .build();
-            AttackResultDto resultDto = gameStateMapper.toAttackResult(vo);
-            updateMatchAfter(match, game);
-            GameStateSnapshot snapshot = gameStateMapper.toSnapshot(matchId, game);
-            eventPublisher.publishMatchEvent(matchId, GameEventType.ATTACK_RESULT,
-                new AttackResponse(resultDto, snapshot));
-            if (game.getMatchStatus() == ClassicGame.MatchStatus.FINISHED) {
-                publishMatchFinished(match, game, snapshot);
-            }
-            return new AttackResponse(resultDto, snapshot);
-        } finally {
-            lock.unlock();
-        }
+        MatchSession session = requireSession(matchId);
+        AttackResultVO result = commands.attack(session, requirePlayer(session, userId),
+            srcCountryCode, tgtCountryCode);
+        return new AttackResponse(gameStateMapper.toAttackResult(result), stateAfterCommand(session, userId));
     }
 
-    @Transactional
     public GameStateSnapshot moveTroops(UUID matchId, UUID userId, int srcCountryCode, int tgtCountryCode, int qty) {
-        return runCommand(matchId, userId, (game, seq) -> {
-            ClassicGamePActions actions = new ClassicGamePActions(game);
-            actions.moveTroops(seq, srcCountryCode, tgtCountryCode, qty);
-            return CommandResult.of(GameEventType.TROOPS_MOVED);
-        });
+        MatchSession session = requireSession(matchId);
+        commands.moveTroops(session, requirePlayer(session, userId), srcCountryCode, tgtCountryCode, qty);
+        return stateAfterCommand(session, userId);
     }
 
-    @Transactional
     public GameStateSnapshot endPhase(UUID matchId, UUID userId) {
-        return runCommand(matchId, userId, (game, seq) -> {
-            ClassicGamePActions actions = new ClassicGamePActions(game);
-            int phase = game.getTurnPhase();
-            GameEventType eventType;
-            if (phase == ClassicGameConstants.TURN_PHASE_ADD) {
-                actions.endCurrentTurnAddPhase(seq);
-                eventType = GameEventType.PHASE_ENDED;
-            } else if (phase == ClassicGameConstants.TURN_PHASE_ATTACK) {
-                actions.endCurrentTurnAttackPhase(seq);
-                eventType = GameEventType.PHASE_ENDED;
-            } else {
-                actions.endCurrentTurnMovePhase(seq);
-                eventType = GameEventType.TURN_CHANGED;
-            }
-            return CommandResult.of(eventType);
-        });
+        MatchSession session = requireSession(matchId);
+        commands.endPhase(session, requirePlayer(session, userId));
+        return stateAfterCommand(session, userId);
     }
 
-    @Transactional
     public ExchangeCardsResponse exchangeCards(UUID matchId, UUID userId, List<Integer> cardCodes) {
-        ReentrantLock lock = matchRegistry.lockFor(matchId);
-        lock.lock();
-        try {
-            Match match = matchRepository.findById(matchId)
-                .orElseThrow(() -> new NotFoundException("Partida não encontrada"));
-            ensureParticipant(match, userId);
-            ClassicGame game = requireRegisteredGame(matchId);
-            int seq = resolvePlayerSeq(game, userId);
-            ClassicGamePlayer playerBefore = game.getPlayer(seq);
-            int troopsBefore = playerBefore != null ? playerBefore.getAvailableTroops() : 0;
-            new ClassicGamePActions(game).exchangeCards(seq, cardCodes);
-            ClassicGamePlayer playerAfter = game.getPlayer(seq);
-            int troopsAwarded = (playerAfter != null ? playerAfter.getAvailableTroops() : 0) - troopsBefore;
-            updateMatchAfter(match, game);
-            GameStateSnapshot snapshot = gameStateMapper.toSnapshot(matchId, game);
-            eventPublisher.publishMatchEvent(matchId, GameEventType.CARDS_EXCHANGED, snapshot);
-            return new ExchangeCardsResponse(Math.max(0, troopsAwarded), snapshot);
-        } finally {
-            lock.unlock();
-        }
+        MatchSession session = requireSession(matchId);
+        int troops = commands.exchangeCards(session, requirePlayer(session, userId), cardCodes);
+        return new ExchangeCardsResponse(troops, stateAfterCommand(session, userId));
     }
 
     @Transactional(readOnly = true)
     public List<MatchSummary> listMyMatches(UUID userId) {
-        return matchRepository.findByParticipantUserId(userId).stream()
-            .map(m -> new MatchSummary(
-                m.getId(),
-                m.getRoomId(),
-                m.getStatus(),
-                m.getStartedAt(),
-                m.getFinishedAt(),
-                m.getWinnerUserId(),
-                m.getCurrentTurnUserId(),
-                m.getCurrentPhase()
+        List<Match> matches = matchRepository.findByParticipantUserId(userId);
+        Map<UUID, String> roomNames = roomRepository
+            .findAllById(matches.stream().map(Match::getRoomId).distinct().toList()).stream()
+            .collect(Collectors.toMap(Room::getId, Room::getName));
+        return matches.stream()
+            .map(match -> new MatchSummary(
+                match.getId(),
+                match.getRoomId(),
+                roomNames.get(match.getRoomId()),
+                match.getStatus(),
+                match.getStartedAt(),
+                match.getFinishedAt(),
+                match.getWinnerUserId(),
+                match.getCurrentTurnUserId(),
+                match.getCurrentPhase()
             )).toList();
     }
 
     /* ----- helpers ----- */
 
-    private GameStateSnapshot runCommand(UUID matchId, UUID userId, CommandFunction fn) {
-        ReentrantLock lock = matchRegistry.lockFor(matchId);
-        lock.lock();
-        try {
-            Match match = matchRepository.findById(matchId)
-                .orElseThrow(() -> new NotFoundException("Partida não encontrada"));
-            ensureParticipant(match, userId);
-            ClassicGame game = requireRegisteredGame(matchId);
-            int seq = resolvePlayerSeq(game, userId);
-            CommandResult result = fn.apply(game, seq);
-            updateMatchAfter(match, game);
-            GameStateSnapshot snapshot = gameStateMapper.toSnapshot(matchId, game);
-            if (result != null && result.eventType != null) {
-                eventPublisher.publishMatchEvent(matchId, result.eventType, snapshot);
-            }
-            if (game.getMatchStatus() == ClassicGame.MatchStatus.FINISHED) {
-                publishMatchFinished(match, game, snapshot);
-            }
-            return snapshot;
-        } finally {
-            lock.unlock();
-        }
+    private GameStateSnapshot stateAfterCommand(MatchSession session, UUID userId) {
+        // The command may have handed the turn to a bot.
+        botTurnRunner.nudge(session.getMatchId());
+        return gameStateMapper.toSnapshot(session, userId);
     }
 
-    private void publishMatchFinished(Match match, ClassicGame game, GameStateSnapshot snapshot) {
-        match.setStatus(MatchStatus.FINISHED);
-        match.setFinishedAt(Instant.now());
-        ClassicGamePlayer winner = game.getWinner();
-        if (winner != null) {
-            try {
-                match.setWinnerUserId(UUID.fromString(winner.getUserId()));
-            } catch (IllegalArgumentException ignore) {
-                // leave null
-            }
+    private MatchSession requireSession(UUID matchId) {
+        MatchSession session = matchRegistry.get(matchId);
+        if (session != null) {
+            return session;
         }
-        matchRepository.save(match);
-        Room room = roomRepository.findById(match.getRoomId()).orElse(null);
-        if (room != null) {
-            room.setStatus(RoomStatus.CLOSED);
-            room.setEndedAt(Instant.now());
-            room.setUpdatedAt(Instant.now());
-            roomRepository.save(room);
+        if (matchRepository.existsById(matchId)) {
+            throw new MatchLostException("Esta partida se perdeu quando o servidor reiniciou");
         }
-        eventPublisher.publishMatchEvent(match.getId(), GameEventType.MATCH_FINISHED, snapshot);
-        matchRegistry.remove(match.getId());
+        throw new NotFoundException("Partida não encontrada");
     }
 
-    private void updateMatchAfter(Match match, ClassicGame game) {
-        match.setCurrentTurnUserId(resolveCurrentTurnUserId(game));
-        match.setCurrentPhase(gameStateMapper.phaseToString(game.getTurnPhase()));
-        matchRepository.save(match);
+    private int requirePlayer(MatchSession session, UUID userId) {
+        return session.playerOf(userId)
+            .map(PlayerInfo::seq)
+            .orElseThrow(() -> new ForbiddenException("Você não é participante desta partida"));
     }
 
-    private UUID resolveCurrentTurnUserId(ClassicGame game) {
-        ClassicGamePlayer current = game.getPlayer(game.getCurrentPlayer());
-        if (current == null) {
-            return null;
-        }
-        try {
-            return UUID.fromString(current.getUserId());
-        } catch (IllegalArgumentException ex) {
-            return null;
-        }
-    }
-
-    public int resolvePlayerSeq(ClassicGame game, UUID userId) {
-        String target = userId.toString();
-        for (int seq = 1; seq <= game.getQtdPlayers(); seq++) {
-            ClassicGamePlayer p = game.getPlayer(seq);
-            if (p != null && target.equals(p.getUserId())) {
-                return seq;
-            }
-        }
-        throw new ForbiddenException("Você não é participante desta partida");
-    }
-
-    public ClassicGame requireRegisteredGame(UUID matchId) {
-        return Optional.ofNullable(matchRegistry.get(matchId))
-            .orElseThrow(() -> new NotFoundException("Partida não está ativa em memória"));
-    }
-
-    public void ensureParticipant(Match match, UUID userId) {
-        Room room = roomService.loadRoom(match.getRoomId());
-        boolean isParticipant = room.getMembers().stream()
-            .anyMatch(m -> m.getUserId().equals(userId));
-        if (!isParticipant) {
-            throw new ForbiddenException("Você não é participante desta partida");
-        }
-    }
-
-    @FunctionalInterface
-    private interface CommandFunction {
-        CommandResult apply(ClassicGame game, int seq);
-    }
-
-    private record CommandResult(GameEventType eventType) {
-
-        static CommandResult of(GameEventType type) {
-            return new CommandResult(type);
-        }
+    private static String displayName(User user) {
+        String name = user.getDisplayName();
+        return name == null || name.isBlank() ? UNNAMED_PLAYER : name;
     }
 }

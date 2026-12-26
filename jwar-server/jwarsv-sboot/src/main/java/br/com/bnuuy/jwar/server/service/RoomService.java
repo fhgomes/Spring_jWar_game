@@ -24,9 +24,13 @@ import br.com.bnuuy.jwar.server.repository.RoomRepository;
 import br.com.bnuuy.jwar.server.repository.UserRepository;
 import br.com.bnuuy.jwar.server.ws.GameEventPublisher;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -46,6 +50,7 @@ public class RoomService {
     private final RoomMapper roomMapper;
     private final PasswordEncoder passwordEncoder;
     private final GameEventPublisher eventPublisher;
+    private final BotDirectory botDirectory;
 
     @Transactional
     public RoomDetail createRoom(UUID hostUserId, CreateRoomRequest request) {
@@ -175,9 +180,16 @@ public class RoomService {
             room.setStatus(RoomStatus.CLOSED);
             room.setEndedAt(Instant.now());
         } else if (wasHost) {
-            RoomMember newHost = room.getMembers().get(0); // OrderBy joinedAt ASC
-            newHost.setHost(true);
-            room.setHostUserId(newHost.getUserId());
+            // A bot cannot run a room: the host is the person who has been there the longest.
+            RoomMember newHost = firstPerson(room);
+            if (newHost == null) {
+                room.getMembers().clear();
+                room.setStatus(RoomStatus.CLOSED);
+                room.setEndedAt(Instant.now());
+            } else {
+                newHost.setHost(true);
+                room.setHostUserId(newHost.getUserId());
+            }
         }
         if (room.getStatus() == RoomStatus.FULL) {
             room.setStatus(RoomStatus.OPEN);
@@ -236,6 +248,84 @@ public class RoomService {
         return dto;
     }
 
+    /** The 50 most recent messages of the room, oldest first. */
+    @Transactional(readOnly = true)
+    public List<RoomMessageDto> listMessages(UUID roomId, UUID userId) {
+        Room room = loadRoom(roomId);
+        ensureMember(room, userId);
+        List<RoomMessage> recent = new ArrayList<>(roomMessageRepository.findTop50ByRoomIdOrderBySentAtDesc(roomId));
+        Collections.reverse(recent);
+        Map<UUID, String> senderNames = new HashMap<>();
+        userRepository.findAllById(recent.stream().map(RoomMessage::getSenderUserId).distinct().toList())
+            .forEach(user -> senderNames.put(user.getId(), user.getDisplayName()));
+        return recent.stream()
+            .map(message -> roomMapper.toMessageDto(message, senderNames.get(message.getSenderUserId())))
+            .toList();
+    }
+
+    @Transactional
+    public RoomDetail addBot(UUID roomId, UUID actingUserId) {
+        Room room = loadRoom(roomId);
+        ensureHost(room, actingUserId);
+        if (room.getMembers().size() >= room.getMaxPlayers()) {
+            throw new BadRequestException("A sala está cheia", "ROOM_FULL");
+        }
+        if (room.getStatus() != RoomStatus.OPEN) {
+            throw new BadRequestException("Sala não está aberta para entrada", "ROOM_NOT_JOINABLE");
+        }
+        Set<UUID> memberIds = new HashSet<>();
+        Set<String> takenColors = new HashSet<>();
+        room.getMembers().forEach(member -> {
+            memberIds.add(member.getUserId());
+            takenColors.add(member.getColor());
+        });
+        String color = firstAvailableColor(takenColors);
+        if (color == null) {
+            throw new ConflictException("Sem cores disponíveis", "NO_COLORS_AVAILABLE");
+        }
+        User bot = botDirectory.pickFor(memberIds);
+
+        RoomMember member = new RoomMember();
+        member.setId(new RoomMemberId(room.getId(), bot.getId()));
+        member.setRoom(room);
+        member.setColor(color);
+        member.setHost(false);
+        member.setJoinedAt(Instant.now());
+        room.getMembers().add(member);
+        if (room.getMembers().size() == room.getMaxPlayers()) {
+            room.setStatus(RoomStatus.FULL);
+        }
+        room.setUpdatedAt(Instant.now());
+        RoomDetail detail = roomMapper.toDetail(roomRepository.save(room));
+        eventPublisher.publishRoomEvent(roomId, GameEventType.ROOM_MEMBER_JOINED, detail);
+        return detail;
+    }
+
+    @Transactional
+    public RoomDetail removeBot(UUID roomId, UUID actingUserId, UUID botUserId) {
+        Room room = loadRoom(roomId);
+        ensureHost(room, actingUserId);
+        if (room.getStatus() != RoomStatus.OPEN && room.getStatus() != RoomStatus.FULL) {
+            throw new BadRequestException("Não é possível tirar um bot depois que a partida começou",
+                "ROOM_NOT_EDITABLE");
+        }
+        RoomMember member = room.getMembers().stream()
+            .filter(candidate -> candidate.getUserId().equals(botUserId))
+            .findFirst()
+            .orElse(null);
+        boolean isBot = member != null
+            && BotDirectory.isBot(userRepository.findById(botUserId).orElse(null));
+        if (!isBot) {
+            throw new NotFoundException("Bot não encontrado nesta sala");
+        }
+        room.getMembers().remove(member);
+        room.setStatus(RoomStatus.OPEN);
+        room.setUpdatedAt(Instant.now());
+        RoomDetail detail = roomMapper.toDetail(roomRepository.save(room));
+        eventPublisher.publishRoomEvent(roomId, GameEventType.ROOM_MEMBER_LEFT, detail);
+        return detail;
+    }
+
     @Transactional(readOnly = true)
     public Room loadRoom(UUID roomId) {
         Room room = roomRepository.findById(roomId)
@@ -256,6 +346,18 @@ public class RoomService {
         if (!userId.equals(room.getHostUserId())) {
             throw new ForbiddenException("Você não é o host desta sala");
         }
+    }
+
+    /** The longest-standing member who is not a bot, or null when only bots are left. */
+    private RoomMember firstPerson(Room room) {
+        Set<UUID> botIds = new HashSet<>();
+        userRepository.findAllById(room.getMembers().stream().map(RoomMember::getUserId).toList()).stream()
+            .filter(BotDirectory::isBot)
+            .forEach(bot -> botIds.add(bot.getId()));
+        return room.getMembers().stream()
+            .filter(member -> !botIds.contains(member.getUserId()))
+            .findFirst()
+            .orElse(null);
     }
 
     public String firstAvailableColor(Set<String> taken) {

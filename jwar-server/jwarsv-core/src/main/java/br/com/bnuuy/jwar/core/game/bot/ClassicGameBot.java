@@ -17,29 +17,50 @@ import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
 
 /**
  * Plays one turn for a player, one command at a time: exchanges cards whenever a valid
  * trio is in hand, puts every new army on the front where it is strongest against a
- * neighbour, attacks while the attacking armies outnumber the defenders, brings idle
- * armies closer to the front and ends the turn.
+ * neighbour, attacks while the attacking armies outnumber the defenders (easiest target
+ * first), walks its armies to where they have something to attack and ends the turn.
+ *
+ * <p>Left alone, bots that only attack when ahead end up each with one huge stack that
+ * nobody dares to touch, trading the same border territories for ever. Two things keep a
+ * match moving: a stack with nothing weaker around leaves the front it is stuck at and
+ * goes after weaker territories, and from round {@value #RECKLESS_FROM_ROUND} on a bot
+ * attacks whatever it can reach, odds or no odds, so stacks get spent instead of
+ * growing.</p>
  *
  * <p>An instance lives for a single turn: it counts the attacks and moves it already
  * asked for, so a turn always ends after a bounded number of commands.</p>
  */
 public class ClassicGameBot {
 
-	static final int MAX_ATTACKS_PER_TURN = 15;
+	static final int BASE_ATTACKS_PER_TURN = 15;
 	static final int MAX_MOVES_PER_TURN = 2;
+	static final int RECKLESS_FROM_ROUND = 30;
 
 	private final ClassicGame game;
 	private final int playerSeq;
+	private final int maxAttacks;
+	private final boolean reckless;
 	private int attacksAsked;
 	private int movesAsked;
 
 	public ClassicGameBot(ClassicGame game, int playerSeq) {
 		this.game = game;
 		this.playerSeq = playerSeq;
+		// Later rounds have bigger stacks, which take more rolls to be worn down.
+		this.maxAttacks = BASE_ATTACKS_PER_TURN + 2 * game.getRound();
+		this.reckless = game.getRound() >= RECKLESS_FROM_ROUND;
+	}
+
+	/** Upper bound of commands this bot issues in its turn, whatever happens on the board. */
+	public int maxCommandsPerTurn() {
+		// one exchange per 3 cards in a full hand, one placement per continent plus the free armies,
+		// the attacks, the moves and the three phase ends
+		return 2 + 7 + maxAttacks + MAX_MOVES_PER_TURN + 3;
 	}
 
 	public BotAction nextAction() {
@@ -75,20 +96,24 @@ public class ClassicGameBot {
 		return BotAction.endPhase();
 	}
 
+	/** The easiest conquest first: fewest defenders, attacked from the biggest stack that reaches them. */
 	private BotAction nextAttackAction() {
-		if (attacksAsked >= MAX_ATTACKS_PER_TURN) {
+		if (attacksAsked >= maxAttacks) {
 			return BotAction.endPhase();
 		}
 
 		ClassicGameCountry bestSrc = null;
 		ClassicGameCountry bestTgt = null;
-		int bestAdvantage = 0;
 		for (ClassicGameCountry src : game.getPlayer(playerSeq).getOwnedCountries()) {
 			for (ClassicGameCountry tgt : enemyNeighbors(src)) {
-				// The occupation army never attacks, so only the others count against the defenders.
-				int advantage = src.getTroopsCount() - 1 - tgt.getTroopsCount();
-				if (advantage > bestAdvantage) {
-					bestAdvantage = advantage;
+				if (!worthAttacking(src.getTroopsCount(), tgt)) {
+					continue;
+				}
+				boolean better = bestTgt == null
+					|| tgt.getTroopsCount() < bestTgt.getTroopsCount()
+					|| (tgt.getTroopsCount() == bestTgt.getTroopsCount()
+						&& src.getTroopsCount() > bestSrc.getTroopsCount());
+				if (better) {
 					bestSrc = src;
 					bestTgt = tgt;
 				}
@@ -102,39 +127,56 @@ public class ClassicGameBot {
 		return BotAction.attack(bestSrc.getCountry().getCode(), bestTgt.getCountry().getCode());
 	}
 
+	/**
+	 * The occupation army never attacks, so only the others count against the defenders.
+	 * A reckless bot attacks with anything that can roll a die.
+	 */
+	private boolean worthAttacking(int attackerTroops, ClassicGameCountry target) {
+		if (reckless) {
+			return attackerTroops >= 2;
+		}
+		return attackerTroops - 1 > target.getTroopsCount();
+	}
+
+	/**
+	 * Walks the biggest idle stacks one step towards the nearest own territory from which
+	 * they would have something to attack. A stack that already has a target stays.
+	 */
 	private BotAction nextMoveAction() {
 		if (movesAsked >= MAX_MOVES_PER_TURN) {
 			return BotAction.endPhase();
 		}
 
-		Map<ClassicGameCountry, Integer> distanceToFront = distanceToFront();
-		ClassicGameCountry bestSrc = null;
-		ClassicGameCountry bestTgt = null;
-		for (ClassicGameCountry src : game.getPlayer(playerSeq).getOwnedCountries()) {
-			Integer srcDistance = distanceToFront.get(src);
-			if (srcDistance == null || srcDistance == 0 || src.getTroopsCount() < 2
-				|| game.hasMovedIntoThisTurn(src.getCountry().getCode())) {
-				continue;
+		List<ClassicGameCountry> stacks = new ArrayList<>(game.getPlayer(playerSeq).getOwnedCountries());
+		stacks.removeIf(country -> country.getTroopsCount() < 2
+			|| game.hasMovedIntoThisTurn(country.getCountry().getCode()));
+		stacks.sort((a, b) -> Integer.compare(b.getTroopsCount(), a.getTroopsCount()));
+
+		for (ClassicGameCountry src : stacks) {
+			int stack = src.getTroopsCount();
+			Map<ClassicGameCountry, Integer> distance = distanceTo(country -> hasPreyFor(country, stack));
+			if (distance.isEmpty()) {
+				distance = distanceTo(country -> !enemyNeighbors(country).isEmpty());
 			}
-			if (bestSrc != null && src.getTroopsCount() <= bestSrc.getTroopsCount()) {
+			Integer srcDistance = distance.get(src);
+			if (srcDistance == null || srcDistance == 0) {
 				continue;
 			}
 			for (ClassicGameCountry neighbor : ownNeighbors(src)) {
-				Integer neighborDistance = distanceToFront.get(neighbor);
+				Integer neighborDistance = distance.get(neighbor);
 				if (neighborDistance != null && neighborDistance < srcDistance) {
-					bestSrc = src;
-					bestTgt = neighbor;
-					break;
+					movesAsked++;
+					return BotAction.moveTroops(src.getCountry().getCode(), neighbor.getCountry().getCode(),
+						stack - 1);
 				}
 			}
 		}
 
-		if (bestSrc == null) {
-			return BotAction.endPhase();
-		}
-		movesAsked++;
-		return BotAction.moveTroops(bestSrc.getCountry().getCode(), bestTgt.getCountry().getCode(),
-			bestSrc.getTroopsCount() - 1);
+		return BotAction.endPhase();
+	}
+
+	private boolean hasPreyFor(ClassicGameCountry country, int stack) {
+		return enemyNeighbors(country).stream().anyMatch(enemy -> worthAttacking(stack, enemy));
 	}
 
 	/**
@@ -173,12 +215,16 @@ public class ClassicGameBot {
 		return best;
 	}
 
-	/** Steps, through own territories only, from each own territory to one that touches an enemy. */
 	private Map<ClassicGameCountry, Integer> distanceToFront() {
+		return distanceTo(country -> !enemyNeighbors(country).isEmpty());
+	}
+
+	/** Steps, through own territories only, from each own territory to the nearest one that is a goal. */
+	private Map<ClassicGameCountry, Integer> distanceTo(Predicate<ClassicGameCountry> goal) {
 		Map<ClassicGameCountry, Integer> distance = new HashMap<>();
 		Deque<ClassicGameCountry> queue = new ArrayDeque<>();
 		for (ClassicGameCountry country : game.getPlayer(playerSeq).getOwnedCountries()) {
-			if (!enemyNeighbors(country).isEmpty()) {
+			if (goal.test(country)) {
 				distance.put(country, 0);
 				queue.add(country);
 			}

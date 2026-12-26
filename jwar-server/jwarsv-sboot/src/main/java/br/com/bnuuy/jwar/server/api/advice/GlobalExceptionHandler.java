@@ -6,6 +6,7 @@ import br.com.bnuuy.jwar.server.dto.FieldError;
 import br.com.bnuuy.jwar.server.exception.BadRequestException;
 import br.com.bnuuy.jwar.server.exception.ConflictException;
 import br.com.bnuuy.jwar.server.exception.ForbiddenException;
+import br.com.bnuuy.jwar.server.exception.MatchLostException;
 import br.com.bnuuy.jwar.server.exception.NotFoundException;
 import br.com.bnuuy.jwar.server.exception.UnauthorizedException;
 import jakarta.validation.ConstraintViolation;
@@ -30,7 +31,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleGameRules(GameRulesException ex) {
         log.warn("Game rules violation: {}", ex.getMessage());
         return ResponseEntity.badRequest()
-            .body(ErrorResponse.of("GAME_RULES_VIOLATION", ex.getMessage(), correlationId()));
+            .body(ErrorResponse.of("GAME_RULE", ex.getMessage(), correlationId()));
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -68,6 +69,12 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleNotFound(NotFoundException ex) {
         return ResponseEntity.status(HttpStatus.NOT_FOUND)
             .body(ErrorResponse.of("NOT_FOUND", ex.getMessage(), correlationId()));
+    }
+
+    @ExceptionHandler(MatchLostException.class)
+    public ResponseEntity<ErrorResponse> handleMatchLost(MatchLostException ex) {
+        return ResponseEntity.status(HttpStatus.GONE)
+            .body(ErrorResponse.of("MATCH_LOST", ex.getMessage(), correlationId()));
     }
 
     @ExceptionHandler(ForbiddenException.class)

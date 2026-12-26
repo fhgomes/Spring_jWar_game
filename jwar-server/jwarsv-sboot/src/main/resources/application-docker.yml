@@ -12,6 +12,7 @@ spring:
 app:
   base-url: "${APP_BASE_URL:http://localhost:8080}"
   firebase:
-    service-account-path: "${FB_SERVICE_ACCOUNT_PATH}"
+    # Empty in guest mode (APP_AUTH_MODE=guest).
+    service-account-path: "${FB_SERVICE_ACCOUNT_PATH:}"
   cors:
     allowed-origins: "${APP_CORS_ALLOWED_ORIGINS:}"

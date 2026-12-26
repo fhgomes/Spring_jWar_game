@@ -84,6 +84,15 @@ test {
     useJUnitPlatform()
 }
 
+// Spring Modulith's AOT contribution writes META-INF/spring-modulith/application-modules.json
+// once per test context and fails on the second one ("already exists"), which broke `build`
+// as soon as there was more than one context. AOT-processed tests are only needed for
+// `nativeTest`, which this project does not run. The two tasks that consume its output go
+// with it, otherwise they compile whatever an older run left in build/generated.
+tasks.matching { it.name in ['processTestAot', 'compileAotTestJava', 'processAotTestResources'] }.configureEach {
+    enabled = false
+}
+
 jar {
     manifest {
         attributes 'Implementation-Title': 'jwarsv-sboot',

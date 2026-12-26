@@ -4,6 +4,7 @@ import com.google.auth.oauth2.GoogleCredentials;
 import com.google.firebase.FirebaseApp;
 import com.google.firebase.FirebaseOptions;
 import com.google.firebase.auth.FirebaseAuth;
+import br.com.bnuuy.jwar.server.repository.UserRepository;
 import jakarta.annotation.PostConstruct;
 import java.io.FileInputStream;
 import java.io.IOException;
@@ -25,8 +26,22 @@ public class FirebaseConfig {
     @Value("${app.firebase.service-account-path:}")
     private String serviceAccountPath;
 
+    @Value("${app.auth.mode:firebase}")
+    private String authMode;
+
+    @Value("${app.auth.guest-secret:}")
+    private String guestSecret;
+
+    private boolean guestMode() {
+        return "guest".equalsIgnoreCase(authMode);
+    }
+
     @PostConstruct
     public void init() {
+        if (guestMode()) {
+            log.info("app.auth.mode=guest — Firebase is not initialised.");
+            return;
+        }
         if (serviceAccountPath == null || serviceAccountPath.isBlank()) {
             log.warn("Firebase service-account path is empty — using stub authentication. " +
                 "Set app.firebase.service-account-path (env FB_SERVICE_ACCOUNT_PATH) for real verification.");
@@ -51,7 +66,11 @@ public class FirebaseConfig {
     }
 
     @Bean
-    public FirebaseAuthService firebaseAuthService() {
+    public FirebaseAuthService firebaseAuthService(UserRepository userRepository) {
+        if (guestMode()) {
+            // Fails the startup when the secret is missing or too short.
+            return new GuestAuthService(new GuestTokenService(guestSecret), userRepository);
+        }
         boolean realFirebase = serviceAccountPath != null && !serviceAccountPath.isBlank()
             && !FirebaseApp.getApps().isEmpty();
         if (realFirebase) {

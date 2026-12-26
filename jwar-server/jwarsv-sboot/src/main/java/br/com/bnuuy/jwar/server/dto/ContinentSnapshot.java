@@ -4,7 +4,8 @@ import java.util.UUID;
 
 public record ContinentSnapshot(
     int code,
+    String key,
     String name,
-    UUID ownerUserId,
-    int bonusTroops
+    int reward,
+    UUID ownerUserId
 ) {}
