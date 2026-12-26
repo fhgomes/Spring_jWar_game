@@ -34,8 +34,9 @@ import java.util.function.Predicate;
  * borders of the continents it holds and to the front it most wants to attack from.</p>
  *
  * <p>The objective does not rule from the first round, or the card would be an open
- * secret: its weight grows with the rounds and is only applied in full when the objective
- * is within reach. A bot never looks at anything hidden from a person at the table: not the
+ * secret: it weighs nothing in the first attacks, more with every round and the most when
+ * the objective is within reach. The more it weighs, the more the bot saves its armies for
+ * it instead of spending them on whatever is at hand. A bot never looks at anything hidden from a person at the table: not the
  * cards in other hands, not the objectives of the others.</p>
  *
  * <p>Left alone, cautious players end up each with one huge stack that nobody dares to
