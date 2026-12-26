@@ -7,5 +7,7 @@ public record ContinentSnapshot(
     String key,
     String name,
     int reward,
-    UUID ownerUserId
+    UUID ownerUserId,
+    /** Bonus troops of this continent its owner still has to place; they only fit inside it. */
+    int troopsPending
 ) {}

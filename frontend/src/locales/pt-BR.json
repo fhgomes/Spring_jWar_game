@@ -265,6 +265,9 @@
       "waiting": "Vez de {{name}}… aguarde.",
       "add_one": "Toque num território seu para colocar o exército que falta.",
       "add_other": "Toque num território seu para colocar exércitos ({{count}} restantes).",
+      "add_bound": "Bônus de continente: {{list}}.",
+      "add_bound_item_one": "{{count}} só na {{continent}}",
+      "add_bound_item_other": "{{count}} só na {{continent}}",
       "add_done": "Exércitos colocados. Toque em “Encerrar fase” para atacar.",
       "add_done_first_round": "Exércitos colocados. Na primeira rodada não há ataque: toque em “Passar a vez”.",
       "attack": "Toque num território seu com 2 ou mais exércitos para atacar, ou encerre a fase.",
@@ -277,6 +280,7 @@
     "notice": {
       "deploy_own_only": "Só dá para colocar exércitos em territórios seus (contorno branco).",
       "no_troops_left": "Você já colocou todos os exércitos.",
+      "bound_to_continent": "Os exércitos que faltam são bônus de continente e só podem ir em: {{continents}}.",
       "attack_needs_two": "É preciso ter pelo menos 2 exércitos para atacar.",
       "move_needs_two": "É preciso ter pelo menos 2 exércitos para mover.",
       "pick_own_first": "Escolha primeiro um território seu (contorno branco).",

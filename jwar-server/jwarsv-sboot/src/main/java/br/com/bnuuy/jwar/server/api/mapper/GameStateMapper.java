@@ -63,7 +63,8 @@ public class GameStateMapper {
                 continent.getContinent().name(),
                 continent.getContinent().getName(),
                 continent.getContinent().getReward(),
-                session.userIdOf(continent.getGamePlayerOwner())))
+                session.userIdOf(continent.getGamePlayerOwner()),
+                Math.max(0, continent.getAvailableTroopsCount())))
             .toList();
 
         ClassicGamePlayer winner = game.getWinner();

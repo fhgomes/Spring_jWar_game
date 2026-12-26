@@ -95,6 +95,24 @@ export default function MatchPage() {
   const source = sourceKey ? cellCountries.get(sourceKey) : undefined;
   const target = targetKey ? cellCountries.get(targetKey) : undefined;
 
+  /** Continent bonuses the viewer still has to place: those troops only fit inside their continent. */
+  const boundTroops = useMemo(
+    () =>
+      (snapshot?.continents ?? []).filter(
+        (c) => c.ownerUserId === viewerId && (c.troopsPending ?? 0) > 0,
+      ),
+    [snapshot?.continents, viewerId],
+  );
+  /** How many of the troops to deploy can go on a territory of the given continent. */
+  const deployableOn = useCallback(
+    (continentCode: number) =>
+      troopsToDeploy -
+      boundTroops
+        .filter((c) => c.code !== continentCode)
+        .reduce((sum, c) => sum + (c.troopsPending ?? 0), 0),
+    [troopsToDeploy, boundTroops],
+  );
+
   /** Cells the selected source can act on: enemy neighbours (ATTACK) or own neighbours (MOVE). */
   const validTargets = useMemo(() => {
     const keys = new Set<string>();
@@ -114,12 +132,16 @@ export default function MatchPage() {
     if (!isMyTurn || pending) return keys;
     for (const [cellKey, country] of cellCountries) {
       if (country.ownerUserId !== viewerId) continue;
-      if (phase === 'ADD' ? troopsToDeploy > 0 && !mustExchange : country.troops >= 2) {
+      if (
+        phase === 'ADD'
+          ? !mustExchange && deployableOn(country.continentCode) > 0
+          : country.troops >= 2
+      ) {
         keys.add(cellKey);
       }
     }
     return keys;
-  }, [validTargets, isMyTurn, pending, cellCountries, viewerId, phase, troopsToDeploy, mustExchange]);
+  }, [validTargets, isMyTurn, pending, cellCountries, viewerId, phase, mustExchange, deployableOn]);
 
   const highlights = useMemo(() => {
     const map = new Map<string, TerritoryHighlight>();
@@ -210,7 +232,11 @@ export default function MatchPage() {
     );
     if (!next) return;
     applySnapshot(next);
-    if ((next.troopsToDeploy ?? 0) <= 0) clearSelection();
+    // Nothing left that fits this territory (the rest, if any, is bound to another continent).
+    const elsewhere = (next.continents ?? [])
+      .filter((c) => c.ownerUserId === viewerId && c.code !== source.continentCode)
+      .reduce((sum, c) => sum + (c.troopsPending ?? 0), 0);
+    if ((next.troopsToDeploy ?? 0) - elsewhere <= 0) clearSelection();
   };
 
   const attack = async () => {
@@ -288,6 +314,12 @@ export default function MatchPage() {
         setNotice(t('match.notice.deploy_own_only'));
       } else if (troopsToDeploy <= 0) {
         setNotice(t('match.notice.no_troops_left'));
+      } else if (deployableOn(country.continentCode) <= 0) {
+        setNotice(
+          t('match.notice.bound_to_continent', {
+            continents: boundTroops.map((c) => c.name).join(', '),
+          }),
+        );
       } else {
         setSourceKey(cellKey);
       }
@@ -408,7 +440,14 @@ export default function MatchPage() {
     if (!isMyTurn) return t('match.hint.waiting', { name: currentName });
     if (mustExchange) return t('match.blocked.must_exchange');
     if (phase === 'ADD') {
-      if (troopsToDeploy > 0) return t('match.hint.add', { count: troopsToDeploy });
+      if (troopsToDeploy > 0) {
+        const base = t('match.hint.add', { count: troopsToDeploy });
+        if (boundTroops.length === 0) return base;
+        const bound = boundTroops
+          .map((c) => t('match.hint.add_bound_item', { count: c.troopsPending ?? 0, continent: c.name }))
+          .join(', ');
+        return `${base} ${t('match.hint.add_bound', { list: bound })}`;
+      }
       return snapshot.round <= 1 ? t('match.hint.add_done_first_round') : t('match.hint.add_done');
     }
     if (phase === 'ATTACK') {
@@ -423,11 +462,12 @@ export default function MatchPage() {
       : t('match.hint.move_no_targets', { country: source.name });
   })();
 
-  const panel = !isMyTurn ? null : phase === 'ADD' && source && !mustExchange && troopsToDeploy > 0 ? (
+  const sourceDeployable = source ? deployableOn(source.continentCode) : 0;
+  const panel = !isMyTurn ? null : phase === 'ADD' && source && !mustExchange && sourceDeployable > 0 ? (
     <DeployPanel
       country={source}
       color={sourceColor}
-      available={troopsToDeploy}
+      available={sourceDeployable}
       pending={pending === 'deploy'}
       onConfirm={(qty) => void deploy(qty)}
       onCancel={clearSelection}

@@ -9,6 +9,7 @@ import static org.mockito.Mockito.verify;
 
 import br.com.bnuuy.jwar.core.exceptions.GameRulesException;
 import br.com.bnuuy.jwar.core.game.ClassicGame;
+import br.com.bnuuy.jwar.core.game.domain.ClassicGameContinent;
 import br.com.bnuuy.jwar.core.game.domain.ClassicGameCountry;
 import br.com.bnuuy.jwar.core.game.domain.ClassicGamePlayer;
 import br.com.bnuuy.jwar.core.game.map.EClassicCountryCard;
@@ -173,6 +174,38 @@ class MatchCommandsTest {
         assertThat(game.getCurrentPlayer()).isNotEqualTo(seq);
         assertThat(session.logEntries()).extracting(MatchLogEntry::text)
             .contains(session.nameOf(seq) + " passou a vez.");
+    }
+
+    @Test
+    @DisplayName("the snapshot says how much of a continent's bonus is still to be placed, so the screen can cap the amount")
+    void continentBonusStillToPlace() {
+        int seq = game.getCurrentPlayer();
+        UUID me = session.userIdOf(seq);
+        int free = game.getPlayer(seq).getAvailableTroops();
+        ClassicGameContinent mineNow = game.getContinents().stream()
+            .filter(continent -> continent.getGamePlayerOwner() != seq)
+            .findFirst().orElseThrow();
+        mineNow.changeOwner(seq);
+        mineNow.addRoundTroops();
+        int reward = mineNow.getContinent().getReward();
+
+        GameStateSnapshot snapshot = mapper.toSnapshot(session, me);
+
+        assertThat(snapshot.continents())
+            .filteredOn(continent -> continent.code() == mineNow.getCode())
+            .singleElement()
+            .satisfies(continent -> {
+                assertThat(continent.ownerUserId()).isEqualTo(me);
+                assertThat(continent.troopsPending()).isEqualTo(reward);
+            });
+        assertThat(snapshot.continents())
+            .filteredOn(continent -> !me.equals(continent.ownerUserId()))
+            .allSatisfy(continent -> assertThat(continent.troopsPending()).isZero());
+        int boundToContinents = snapshot.continents().stream()
+            .filter(continent -> me.equals(continent.ownerUserId()))
+            .mapToInt(continent -> continent.troopsPending())
+            .sum();
+        assertThat(snapshot.troopsToDeploy()).isEqualTo(free + boundToContinents);
     }
 
     @Test

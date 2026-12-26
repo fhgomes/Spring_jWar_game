@@ -135,6 +135,8 @@ export interface ContinentSnapshot {
   name: string;
   reward: number;
   ownerUserId: string | null;
+  /** Bonus troops of this continent its owner still has to place; they only fit inside it. */
+  troopsPending?: number;
 }
 
 export interface LogEntry {

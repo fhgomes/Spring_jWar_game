@@ -87,7 +87,8 @@ Mudanças:
       "ownerUserId": "uuid", "troops": 3, "neighbors": [10, 11, 13] }
   ],
   "continents": [
-    { "code": 1, "key": "AMS", "name": "América do Sul", "reward": 2, "ownerUserId": null }
+    { "code": 1, "key": "AMS", "name": "América do Sul", "reward": 2, "ownerUserId": null,
+      "troopsPending": 0 }   // bônus do continente que o dono ainda tem a colocar; só cabem nele
   ],
   "log": [ { "seq": 41, "at": "2026-12-26T02:00:00Z", "text": "Bot Napoleão atacou Brasil a partir de Argentina (6, 4 × 5) e conquistou o território." } ],
   "winnerUserId": null, "winnerDisplayName": null, "winnerObjective": null,   // preenchidos em FINISHED
