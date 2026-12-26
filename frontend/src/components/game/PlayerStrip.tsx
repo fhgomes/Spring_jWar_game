@@ -23,7 +23,8 @@ export function PlayerStrip({ players, currentTurnUserId, viewerId, orientation 
       aria-label={t('match.players')}
       className={cn(
         orientation === 'row'
-          ? 'flex shrink-0 gap-1.5 overflow-x-auto border-b border-table-700 bg-table-900 px-2 py-1.5'
+          ? // `relative`: the chips' sr-only texts must scroll (and be clipped) with the row.
+            'relative flex shrink-0 gap-1.5 overflow-x-auto border-b border-table-700 bg-table-900 px-2 py-1.5'
           : 'flex flex-col gap-1 border-b border-table-700 px-2 py-1.5',
       )}
     >

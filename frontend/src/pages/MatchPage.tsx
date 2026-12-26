@@ -6,6 +6,7 @@ import { useLayoutMode } from '@/hooks/useLayoutMode';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useToastStore } from '@/stores/useToastStore';
 import { apiClient, errorMessage, isApiError } from '@/lib/api';
+import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/Button';
 import { BottomSheet } from '@/components/ui/BottomSheet';
 import { Spinner } from '@/components/ui/Spinner';
@@ -503,17 +504,14 @@ export default function MatchPage() {
       className="shrink-0 border-t border-table-700 bg-table-950 px-3 py-2"
     >
       {panel ?? (
-        <div className="flex min-h-[2.75rem] items-center justify-between gap-2">
+        <div className="flex min-h-[2.75rem] flex-wrap items-center justify-between gap-2">
           <p
             data-testid="dock-hint"
             aria-live="polite"
-            className={
-              notice
-                ? 'text-sm font-medium text-army-yellow'
-                : isMyTurn
-                  ? 'text-sm text-army-white'
-                  : 'text-sm text-table-200'
-            }
+            className={cn(
+              'min-w-0 flex-1 basis-40 text-sm',
+              notice ? 'font-medium text-army-yellow' : isMyTurn ? 'text-army-white' : 'text-table-200',
+            )}
           >
             {notice ?? hint}
           </p>
@@ -533,7 +531,7 @@ export default function MatchPage() {
             </Button>
           )}
           {finished && (
-            <div className="flex shrink-0 gap-2">
+            <div className="flex flex-wrap gap-2">
               {endGameDismissed && (
                 <Button variant="secondary" onClick={() => setEndGameDismissed(false)}>
                   {t('match.view_result')}

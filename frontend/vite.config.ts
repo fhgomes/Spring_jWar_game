@@ -17,6 +17,19 @@ function normalizeBase(raw: string | undefined): string {
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, __dirname, 'VITE_');
   const base = normalizeBase(env.VITE_BASE_PATH);
+  // Where `vite dev` sends /api and /ws; set VITE_DEV_PROXY_TARGET to try the screen against another server.
+  const proxyTarget = env.VITE_DEV_PROXY_TARGET || 'http://localhost:8080';
+  // Another server only allows its own origin: without the header it treats the call as same-origin.
+  const dropOrigin = env.VITE_DEV_PROXY_TARGET
+    ? {
+        configure: (proxy: {
+          on(event: string, handler: (req: { removeHeader(name: string): void }) => void): void;
+        }) => {
+          proxy.on('proxyReq', (req) => req.removeHeader('origin'));
+          proxy.on('proxyReqWs', (req) => req.removeHeader('origin'));
+        },
+      }
+    : {};
 
   return {
     base,
@@ -31,13 +44,15 @@ export default defineConfig(({ mode }) => {
       proxy: {
         // The gateway strips the prefix before the request reaches the server (contract §2).
         [`${base}api`]: {
-          target: 'http://localhost:8080',
+          target: proxyTarget,
           changeOrigin: true,
+          ...dropOrigin,
           rewrite: (p: string) => (base === '/' ? p : p.slice(base.length - 1)),
         },
         [`${base}ws`]: {
-          target: 'http://localhost:8080',
+          target: proxyTarget,
           changeOrigin: true,
+          ...dropOrigin,
           ws: true,
           rewrite: (p: string) => (base === '/' ? p : p.slice(base.length - 1)),
         },

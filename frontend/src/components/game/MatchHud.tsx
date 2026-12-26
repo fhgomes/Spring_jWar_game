@@ -52,8 +52,11 @@ export function MatchHud({
   const passesTurn = phase === 'MOVE' || (phase === 'ADD' && snapshot.round <= 1);
   const endLabel = passesTurn ? t('match.end_turn') : t('match.end_phase');
 
+  // The phase pill already says the match is over; this one says who won.
   const turnText = finished
-    ? t('match.match_ended')
+    ? snapshot.winnerDisplayName
+      ? t('match.end_game_title', { name: snapshot.winnerDisplayName })
+      : t('match.match_ended')
     : isMyTurn
       ? t('match.your_turn')
       : t('match.turn_of', { name: currentPlayer?.displayName ?? '…' });

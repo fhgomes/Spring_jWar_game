@@ -47,8 +47,13 @@ html {
 }
 
 /* Match screen: exactly one viewport tall (dynamic units on mobile browsers),
-   clear of notches in landscape. */
+   clear of notches in landscape. `position: relative` makes it the containing block of
+   every absolutely positioned descendant (the `sr-only` texts inside horizontally
+   scrolled rows, for one), so `overflow: hidden` really clips them: without it they
+   widened the page past the screen and fixed layers (dialogs, sheets, toasts) were
+   laid out against that wider page and cut off on phones. */
 .match-screen {
+  position: relative;
   height: 100vh;
   height: 100dvh;
   overflow: hidden;
