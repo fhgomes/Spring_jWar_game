@@ -18,9 +18,12 @@ interface Size {
   height: number;
 }
 
-/** Scale at which the whole board fits the container. */
+/**
+ * Scale at which the whole board fits the container — a hair under the exact
+ * ratio, so rounding never leaves a one-pixel scrollbar.
+ */
 function fitScale(size: Size): number {
-  return Math.min(size.width / VIEWBOX.width, size.height / VIEWBOX.height);
+  return Math.min(size.width / VIEWBOX.width, size.height / VIEWBOX.height) * 0.998;
 }
 
 /**
@@ -59,7 +62,12 @@ export function BoardViewport({ children, initialFocus }: Props) {
   useEffect(() => {
     const el = scrollerRef.current;
     if (!el) return;
-    const measure = () => setSize({ width: el.clientWidth, height: el.clientHeight });
+    const measure = () =>
+      setSize((prev) =>
+        prev && prev.width === el.clientWidth && prev.height === el.clientHeight
+          ? prev
+          : { width: el.clientWidth, height: el.clientHeight },
+      );
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(el);

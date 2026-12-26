@@ -30,7 +30,17 @@ npm run format      # Prettier
 
 ## Environment
 
-Create `.env.local` with your Firebase project config:
+Two build-time switches (see `.env.example` and
+`specs/013-dev-playable/contract.md` §1–§2):
+
+- `VITE_AUTH_MODE` — `firebase` (default) or `guest`. In `guest` the entry
+  screen is a name field; the token returned by `POST /api/auth/guest` lives in
+  `localStorage['jwar.guest.token']` and no Firebase code is bundled or run.
+- `VITE_BASE_PATH` — `/` (default) or a prefix such as `/jwar/`. Drives the
+  Vite `base`, the router `basename`, the API base (`${BASE}api`) and the
+  WebSocket URL (`${BASE}ws`).
+
+With `VITE_AUTH_MODE=firebase`, create `.env.local` with your Firebase project config:
 
 ```
 VITE_FIREBASE_API_KEY=...

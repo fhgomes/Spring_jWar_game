@@ -8,10 +8,10 @@ import type { ContinentMeta, TerritoryGeometry } from '@/types/game';
  * accurate. See `src/assets/map/README.md` for provenance.
  *
  * `key` and `code` mirror `EClassicCountries` (engine enum name and numeric
- * code). NOTE: the engine enum gives code 12 to both OTW and ALA and has no
- * code 34, so the 42 cells carry only 41 distinct codes. The board therefore
- * pairs a cell with its snapshot country by `key` first and by `code` second
- * (see `matchCountries`). Do not renumber here without the engine.
+ * code): 42 cells, 42 distinct codes (1–33 and 35–42, plus 34 for ALA, which
+ * the engine moved off the code 12 it used to share with OTW). The board pairs
+ * a cell with its snapshot country by `key` first and by `code` second (see
+ * `matchCountries`). Do not renumber here without the engine.
  */
 
 export const VIEWBOX = { width: 1600, height: 900 } as const;
@@ -58,7 +58,7 @@ const CELLS: Cell[] = [
   { key: 'ARG', code: 2, continent: 'AMS', name: 'Argentina', x: 320, y: 820 },
 
   // América do Norte (9) — left top region; 3 rows
-  { key: 'ALA', code: 12, continent: 'AMN', name: 'Alaska', x: 100, y: 130 },
+  { key: 'ALA', code: 34, continent: 'AMN', name: 'Alaska', x: 100, y: 130 },
   { key: 'MAC', code: 10, continent: 'AMN', name: 'Mackenzie', x: 200, y: 130 },
   { key: 'GRO', code: 9, continent: 'AMN', name: 'Groenlândia', x: 480, y: 110 },
   { key: 'VAN', code: 8, continent: 'AMN', name: 'Vancouver', x: 140, y: 230 },

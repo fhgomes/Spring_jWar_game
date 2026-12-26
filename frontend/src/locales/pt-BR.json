@@ -144,7 +144,9 @@
     "leave_confirm_action": "Sair",
     "not_found_title": "Esta sala não existe mais.",
     "not_found_back": "Voltar ao lobby",
-    "no_access": "Você não tem acesso a esta sala."
+    "no_access": "Você não tem acesso a esta sala.",
+    "join_room": "Entrar na sala",
+    "not_member": "Você ainda não está nesta sala."
   },
   "chat": {
     "title": "Chat",
@@ -172,6 +174,8 @@
   },
   "match": {
     "board_aria": "Mapa do jogo",
+    "territory_aria": "{{name}}, de {{owner}}, {{count}} exércitos",
+    "territory_aria_mine": "{{name}}, seu, {{count}} exércitos",
     "players": "Jogadores",
     "your_turn": "Sua vez",
     "turn_of": "Vez de {{name}}…",

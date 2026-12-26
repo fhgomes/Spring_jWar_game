@@ -101,7 +101,7 @@ export default function MatchPage() {
     if (!isMyTurn || !source || source.troops < 2 || source.ownerUserId !== viewerId) return keys;
     if (phase !== 'ATTACK' && phase !== 'MOVE') return keys;
     for (const [cellKey, country] of cellCountries) {
-      if (country === source || !source.neighbors.includes(country.code)) continue;
+      if (country === source || !(source.neighbors ?? []).includes(country.code)) continue;
       const mine = country.ownerUserId === viewerId;
       if (phase === 'ATTACK' ? !mine : mine) keys.add(cellKey);
     }
@@ -325,6 +325,11 @@ export default function MatchPage() {
       ),
     );
   };
+
+  // Same function identity on every render, so untouched territories do not re-render.
+  const tapHandler = useRef(onTerritoryTap);
+  tapHandler.current = onTerritoryTap;
+  const handleTerritoryTap = useCallback((cellKey: string) => tapHandler.current(cellKey), []);
 
   // ---------------------------------------------------------------- screens without a board
 
@@ -554,7 +559,7 @@ export default function MatchPage() {
               viewerId={viewerId}
               highlights={highlights}
               interactiveCells={interactiveCells}
-              onTerritoryTap={onTerritoryTap}
+              onTerritoryTap={handleTerritoryTap}
             />
           </BoardViewport>
           {layout !== 'short' && dock}

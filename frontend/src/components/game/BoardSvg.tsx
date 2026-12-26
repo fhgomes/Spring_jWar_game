@@ -97,16 +97,26 @@ export function BoardSvg({
       {TERRITORIES.map((geom) => {
         const country = cellCountries.get(geom.key);
         const owner = country?.ownerUserId ? playerById.get(country.ownerUserId) : undefined;
+        const mine = !!viewerId && country?.ownerUserId === viewerId;
+        const name = country?.name ?? geom.name;
         return (
           <TerritoryNode
             key={geom.key}
             geometry={geom}
             code={country?.code ?? geom.code}
-            name={country?.name ?? geom.name}
+            name={name}
             ownerColor={owner?.color ?? null}
-            ownerName={owner?.displayName ?? null}
+            ariaLabel={
+              country
+                ? t(mine ? 'match.territory_aria_mine' : 'match.territory_aria', {
+                    name,
+                    owner: owner?.displayName ?? '—',
+                    count: country.troops,
+                  })
+                : name
+            }
             troops={country?.troops ?? 0}
-            mine={!!viewerId && country?.ownerUserId === viewerId}
+            mine={mine}
             highlight={highlights.get(geom.key) ?? 'none'}
             interactive={interactiveCells.has(geom.key)}
             missing={!country}

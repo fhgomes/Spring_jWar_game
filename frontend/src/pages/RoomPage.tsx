@@ -99,6 +99,18 @@ export default function RoomPage() {
     onError: reportError,
   });
 
+  const joinMutation = useMutation({
+    mutationFn: async () => {
+      const password = room?.hasPassword
+        ? (window.prompt(t('lobby.password_required')) ?? undefined)
+        : undefined;
+      const { data } = await apiClient.post<RoomDetail>(`/rooms/${roomId}/join`, { password });
+      return data;
+    },
+    onSuccess: setRoom,
+    onError: reportError,
+  });
+
   const leaveMutation = useMutation({
     mutationFn: async () => {
       await apiClient.post(`/rooms/${roomId}/leave`);
@@ -194,6 +206,21 @@ export default function RoomPage() {
                   </div>
                 )}
               </div>
+
+              {!meMember && isOpen && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-table-600 bg-table-900 p-3">
+                  <p className="text-sm text-table-100">{t('room.not_member')}</p>
+                  <Button
+                    data-testid="join-room"
+                    size="lg"
+                    onClick={() => joinMutation.mutate()}
+                    disabled={roomIsFull}
+                    loading={joinMutation.isPending}
+                  >
+                    {roomIsFull ? t('lobby.full') : t('room.join_room')}
+                  </Button>
+                </div>
+              )}
 
               {meMember && isOpen && (
                 <div>

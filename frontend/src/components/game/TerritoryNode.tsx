@@ -14,7 +14,8 @@ interface Props {
   /** PT-BR name from the snapshot (falls back to the geometry name). */
   name: string;
   ownerColor: ArmyColor | null;
-  ownerName: string | null;
+  /** Accessible description: name, owner, troops. */
+  ariaLabel: string;
   troops: number;
   /** Owned by the viewer. */
   mine: boolean;
@@ -53,7 +54,7 @@ function TerritoryNodeImpl({
   code,
   name,
   ownerColor,
-  ownerName,
+  ariaLabel,
   troops,
   mine,
   highlight,
@@ -83,9 +84,7 @@ function TerritoryNodeImpl({
       role="button"
       tabIndex={interactive ? 0 : -1}
       aria-disabled={!interactive || undefined}
-      aria-label={
-        missing ? name : `${name}, ${ownerName ?? '—'}, ${troops}${mine ? ' (seu)' : ''}`
-      }
+      aria-label={ariaLabel}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
