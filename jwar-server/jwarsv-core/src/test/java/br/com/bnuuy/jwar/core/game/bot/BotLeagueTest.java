@@ -63,8 +63,8 @@ class BotLeagueTest {
 	}
 
 	@Test
-	@DisplayName("a hard bot with a card to destroy an army goes for the target, and more so as the match goes on")
-	void theObjectiveShowsLaterInTheMatch() throws IOException {
+	@DisplayName("a hard bot with a card to destroy an army goes for the target more than for anybody else, once past the first rounds")
+	void theObjectiveShowsOnTheBoard() throws IOException {
 		int[] atTarget = new int[LATE_UNTIL_ROUND + 1];
 		int[] atSomebodyElse = new int[LATE_UNTIL_ROUND + 1];
 		int[] attacks = new int[LATE_UNTIL_ROUND + 1];
@@ -88,10 +88,12 @@ class BotLeagueTest {
 		}
 		double early = share(atTarget, attacks, 2, EARLY_UNTIL_ROUND);
 		double late = share(atTarget, attacks, EARLY_UNTIL_ROUND + 1, LATE_UNTIL_ROUND);
+		double lateAtSomebodyElse = share(atSomebodyElse, attacks, EARLY_UNTIL_ROUND + 1, LATE_UNTIL_ROUND);
 		StringBuilder report = new StringBuilder(String.format(
 			"hard bots with a card to destroy an army, 4 at the table, %d matches: attacks at the target "
-				+ "%.0f%% up to round %d, %.0f%% from then to round %d; by round:",
-			FOCUS_MATCHES, early * 100, EARLY_UNTIL_ROUND, late * 100, LATE_UNTIL_ROUND));
+				+ "%.0f%% up to round %d, %.0f%% from then to round %d (%.0f%% at one other given opponent); "
+				+ "by round, target/other (attacks):",
+			FOCUS_MATCHES, early * 100, EARLY_UNTIL_ROUND, late * 100, LATE_UNTIL_ROUND, lateAtSomebodyElse * 100));
 		for (int round = 2; round <= LATE_UNTIL_ROUND; round++) {
 			report.append(String.format(" %d=%.0f%%/%.0f%%(%d)", round, share(atTarget, attacks, round, round) * 100,
 				share(atSomebodyElse, attacks, round, round) * 100, attacks[round]));
@@ -99,7 +101,10 @@ class BotLeagueTest {
 		Files.createDirectories(Path.of("build"));
 		Files.writeString(Path.of("build", "bot-focus.txt"), report.append('\n'));
 
-		assertTrue(late > early, "attacks at the target: " + early + " early, " + late + " late");
+		// Measured around 43% against 29%. The first rounds, when the objective weighs nothing, are only
+		// reported: too few attacks to compare without the test failing by chance.
+		assertTrue(late > lateAtSomebodyElse + 0.05,
+			"attacks at the target " + late + ", at one other opponent " + lateAtSomebodyElse);
 	}
 
 	/** One fixed opponent that is not the target, to compare with. */
@@ -153,7 +158,8 @@ class BotLeagueTest {
 	private String summary(List<Integer> values) {
 		List<Integer> sorted = new ArrayList<>(values);
 		Collections.sort(sorted);
-		return "median " + sorted.get(sorted.size() / 2) + ", 90% within " + sorted.get(sorted.size() * 9 / 10)
+		return "shortest " + sorted.get(0) + ", 10% within " + sorted.get(sorted.size() / 10)
+			+ ", median " + sorted.get(sorted.size() / 2) + ", 90% within " + sorted.get(sorted.size() * 9 / 10)
 			+ ", longest " + sorted.get(sorted.size() - 1);
 	}
 }

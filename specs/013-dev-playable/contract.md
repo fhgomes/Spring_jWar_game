@@ -70,7 +70,9 @@ carta de objetivo. Nenhum nível olha a mão ou o objetivo dos outros.
 | `HARD` | Joga pelo objetivo, põe os exércitos onde rendem mais, reforça a fronteira dos continentes que tem, poupa exércitos para o que a carta pede e ataca quem está a até 3 conquistas de fechar alguma carta (deduzido do tabuleiro e da lista de cartas, que é pública). |
 
 O objetivo não manda desde a primeira rodada, senão a carta vira segredo aberto: o peso dele é zero nos
-primeiros ataques, cresce com as rodadas e só fica total quando o objetivo está ao alcance. Da rodada 18
+primeiros ataques, cresce com as rodadas e só fica total quando o objetivo está ao alcance. Vale também
+para as cartas que pedem exércitos em cada território: o bot só começa a enchê-los na mesma curva (numa mesa
+de 3, em que todos começam com 14 territórios, encher desde a primeira rodada fechava a carta na rodada 5). Da rodada 18
 em diante todos aceitam chances cada vez piores, para as pilhas serem gastas e a partida acabar.
 
 Medido em partidas só de bots na calibragem de 2026-12-26: com um bot de cada nível na mesa, em 900
@@ -79,6 +81,9 @@ em 70% de 800 partidas. Bots `HARD` com carta de destruir um exército miraram o
 a rodada 3 (o mesmo que em qualquer outro adversário) e em 45% daí até a rodada 12. `BotLeagueTest` repete
 as duas medições em amostra menor a cada build, exige a ordem `HARD` > `MEDIUM` > `EASY` e grava os números
 em `jwar-server/jwarsv-core/build/bot-league.txt` e `bot-focus.txt`.
+
+Ritmo: mesa de 3 bots `HARD` termina na rodada 9 em mediana (90% até a 18); cerca de 1 em 10 termina até a
+rodada 5, quase sempre por 24 territórios ou continentes. Com 5 na mesa a mediana é 11 a 12.
 
 `PlayerSnapshot` ganha `botLevel` (ausente para pessoas).
 

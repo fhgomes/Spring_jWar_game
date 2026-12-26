@@ -130,6 +130,32 @@ class ClassicGameBotTest {
 			"an easy bot only notices with a single territory to go");
 	}
 
+	@Test
+	@DisplayName("card of territories with armies: the bot does not start filling them in the first rounds")
+	void garrisonIsNotRushed() {
+		BotMatch botMatch = BotMatch.ofLevel(EBotLevel.MEDIUM, 3);
+		ClassicGame game = botMatch.game;
+		ClassicGamePlayer me = game.getPlayer(1);
+		// At a table of three everybody starts with 14 territories: 2 away from what this card asks.
+		me.assignObjective(EObjectiveCard.CONQUER_16_TERRITORIES_3_TROOPS);
+
+		assertEquals(0, new ClassicGameBot(game, 1, EBotLevel.HARD).garrisonBudget(10));
+		botMatch.playUntilRound(2);
+		if (game.getPlayer(1) == me && botMatch.inProgress()) {
+			assertEquals(0, new ClassicGameBot(game, 1, EBotLevel.HARD).garrisonBudget(10),
+				"second round: the objective still weighs nothing");
+		}
+
+		// With all but a few territories filled there is nothing left to hide.
+		me.getOwnedCountries().forEach(country -> country.addTroops(3));
+		ClassicGamePlayer other = game.getPlayer(2);
+		new ArrayList<>(other.getOwnedCountries()).subList(0, 3)
+			.forEach(country -> country.changeOwner(me, me.getColor()));
+		assertEquals(10, new ClassicGameBot(game, 1, EBotLevel.HARD).garrisonBudget(10));
+		assertEquals(0, new ClassicGameBot(game, 1, EBotLevel.EASY).garrisonBudget(10),
+			"an easy bot never fills territories on purpose");
+	}
+
 	private EObjectiveCard cardAgainst(EGameColors color) {
 		for (EObjectiveCard card : EObjectiveCard.values()) {
 			if (card.getTargetPlayerColor() == color) {

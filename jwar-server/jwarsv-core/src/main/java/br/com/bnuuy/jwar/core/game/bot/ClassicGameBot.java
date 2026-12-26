@@ -194,7 +194,8 @@ public class ClassicGameBot {
 	 */
 	private int planGarrison(int free, Map<ClassicGameCountry, Integer> planned) {
 		int wanted = game.objectiveGarrison(me);
-		if (wanted <= 1 || !level.isJudgesOdds() || game.objectiveConquestsMissing(me) > level.getClosingReach()) {
+		free = garrisonBudget(free);
+		if (wanted <= 1 || free <= 0) {
 			return 0;
 		}
 		List<ClassicGameCountry> thin = new ArrayList<>(me.getOwnedCountries());
@@ -211,6 +212,22 @@ public class ClassicGameBot {
 			used += need;
 		}
 		return used;
+	}
+
+	/**
+	 * How many of {@code free} new armies may go into filling territories for the objective.
+	 * Filling every territory from the first round gives the card away as much as attacking
+	 * the same player every turn, and at a table of three wins before anybody can react: the
+	 * share follows the weight of the objective, and is everything once the bot is closing.
+	 */
+	int garrisonBudget(int free) {
+		if (!level.isJudgesOdds() || game.objectiveConquestsMissing(me) > level.getClosingReach()) {
+			return 0;
+		}
+		if (closing()) {
+			return free;
+		}
+		return (int) (free * objectiveWeight() / level.getObjectiveWeight());
 	}
 
 	/** Part of the new armies goes to the borders of the continents the bot holds, where they are thinnest. */
@@ -359,11 +376,12 @@ public class ClassicGameBot {
 	}
 
 	/**
-	 * With every territory the card asks for already taken and armies still missing in them,
-	 * an attack would only thin the territories the bot has to fill.
+	 * With every territory the card asks for already taken and only a few still short of
+	 * armies, an attack would only thin the territories the bot has to fill.
 	 */
 	private boolean holdsForGarrison() {
-		return level.isJudgesOdds() && game.objectiveGarrison(me) > 1 && game.objectiveConquestsMissing(me) == 0;
+		return level.isJudgesOdds() && game.objectiveGarrison(me) > 1
+			&& game.objectiveConquestsMissing(me) == 0 && closing();
 	}
 
 	/** The occupation army never attacks, so a territory needs two armies to attack at all. */
@@ -430,9 +448,14 @@ public class ClassicGameBot {
 		return level.getObjectiveWeight() * progress * progress;
 	}
 
+	/**
+	 * Whether the objective is within reach: few territories left to conquer and, when the
+	 * card asks for armies in each, few left to fill.
+	 */
 	private boolean closing() {
 		if (closing == null) {
-			closing = game.objectiveConquestsMissing(me) <= level.getClosingReach();
+			int toGo = Math.max(game.objectiveConquestsMissing(me), shortOfGarrison(me, me.getGameObjective()));
+			closing = toGo <= level.getClosingReach();
 		}
 		return closing;
 	}
