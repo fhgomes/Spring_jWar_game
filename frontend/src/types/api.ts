@@ -1,39 +1,31 @@
-// Backend DTO contract — keep in sync with Java DTOs.
-// See specs/003-server-rest-foundation, 004-auth-and-users,
-// 005-game-rooms-and-matches, 006-realtime-gameplay.
+// Backend DTO contract — the source of truth is
+// specs/013-dev-playable/contract.md (it wins over older specs and code).
 
 export type RoomStatus = 'OPEN' | 'FULL' | 'IN_PROGRESS' | 'FINISHED' | 'CLOSED';
 export type MatchStatus = 'LOBBY' | 'IN_PROGRESS' | 'FINISHED';
 export type GamePhase = 'ADD' | 'ATTACK' | 'MOVE';
 
-export type ArmyColor = 'RED' | 'BLUE' | 'GREEN' | 'YELLOW' | 'BLACK' | 'WHITE' | 'GRAY' | 'PURPLE';
+/** The six engine colours (contract §3). */
+export type ArmyColor = 'RED' | 'BLUE' | 'GREEN' | 'YELLOW' | 'PURPLE' | 'GRAY';
 
-export type GameEventType =
-  | 'TROOPS_ADDED'
-  | 'ATTACK_RESULT'
-  | 'TROOPS_MOVED'
-  | 'PHASE_ENDED'
-  | 'TURN_CHANGED'
-  | 'MATCH_FINISHED'
-  | 'ROOM_MEMBER_JOINED'
-  | 'ROOM_MEMBER_LEFT'
-  | 'ROOM_MEMBER_COLOR_CHANGED'
-  | 'ROOM_HOST_CHANGED'
-  | 'ROOM_MESSAGE'
-  | 'ROOM_UPDATED'
-  | 'LOBBY_UPDATED'
-  | 'MATCH_STARTED'
-  | 'STATE_PATCH';
+// ---------------- Auth / user ----------------------------------------
 
-/** User profile returned by GET /api/me. */
+/** `GET /api/me`. `email`/`firebaseUid` may be synthetic in guest mode and are not shown. */
 export interface UserResponse {
   id: string;
-  firebaseUid: string;
-  email: string;
   displayName: string;
-  photoUrl?: string;
-  provider: 'email' | 'google';
+  /** "guest", "email", "google"... */
+  provider: string;
   createdAt: string;
+  email?: string | null;
+  firebaseUid?: string | null;
+  photoUrl?: string | null;
+}
+
+/** `POST /api/auth/guest` → 201. */
+export interface GuestAuthResponse {
+  token: string;
+  user: UserResponse;
 }
 
 export interface UpdateUserRequest {
@@ -41,7 +33,9 @@ export interface UpdateUserRequest {
   photoUrl?: string | null;
 }
 
-/** Lightweight row used by GET /api/rooms. */
+// ---------------- Rooms -----------------------------------------------
+
+/** Row of `GET /api/rooms?status=open`. */
 export interface RoomSummary {
   id: string;
   name: string;
@@ -51,16 +45,14 @@ export interface RoomSummary {
   status: RoomStatus;
   hasPassword: boolean;
   createdAt: string;
-  /** Optional convenience field set by the backend with claimed colors. */
-  claimedColors?: ArmyColor[];
 }
 
 export interface RoomMemberDto {
   userId: string;
   displayName: string;
-  photoUrl?: string;
   color: ArmyColor | null;
   isHost: boolean;
+  bot: boolean;
   joinedAt: string;
 }
 
@@ -72,34 +64,41 @@ export interface RoomDetail {
   maxPlayers: number;
   members: RoomMemberDto[];
   hasPassword: boolean;
-  createdAt: string;
+  /** Match in progress, or the last finished one, of this room. */
+  activeMatchId?: string | null;
 }
 
 export interface CreateRoomRequest {
   name: string;
+  /** 3 to 6. */
   maxPlayers: number;
   password?: string;
 }
 
-export interface JoinRoomRequest {
-  password?: string;
-}
-
-export interface RoomMessage {
+export interface RoomMessageDto {
   id: string;
-  roomId: string;
-  senderUserId: string;
-  senderDisplayName: string;
-  senderPhotoUrl?: string;
+  senderId: string;
+  senderName: string;
   text: string;
-  createdAt: string;
-  /** Echo of the client-generated temp id for optimistic reconciliation. */
-  clientTempId?: string;
+  sentAt: string;
 }
 
-export interface SendRoomMessageRequest {
-  text: string;
-  clientTempId?: string;
+/** `POST /api/rooms/{id}/start`. */
+export interface StartMatchResponse {
+  matchId: string;
+}
+
+/** Row of `GET /api/me/matches`. */
+export interface MatchSummary {
+  matchId: string;
+  roomId: string;
+  roomName: string;
+  status: MatchStatus;
+  startedAt: string | null;
+  finishedAt: string | null;
+  winnerUserId: string | null;
+  currentTurnUserId: string | null;
+  currentPhase: GamePhase | null;
 }
 
 // ---------------- Match / Game ---------------------------------------
@@ -108,63 +107,87 @@ export interface PlayerSnapshot {
   userId: string;
   displayName: string;
   color: ArmyColor;
+  seq: number;
+  bot: boolean;
   troopsAvailable: number;
   cardCount: number;
+  territoryCount: number;
   eliminated: boolean;
 }
 
 export interface CountrySnapshot {
+  /** Numeric engine code — what the action endpoints take. */
   code: number;
-  /** Backend enum key — e.g., "BRA", "ARG". */
+  /** Engine enum name (`EClassicCountries.name()`). */
   key: string;
+  /** PT-BR display name, ready to show. */
   name: string;
   continentCode: number;
   ownerUserId: string | null;
   troops: number;
-  /** Per-territory remaining movable troops for the current Movement phase. */
-  movableTroops?: number;
+  /** Codes of the bordering countries. */
+  neighbors: number[];
 }
 
 export interface ContinentSnapshot {
   code: number;
   key: string;
   name: string;
+  reward: number;
   ownerUserId: string | null;
-  bonusTroops: number;
 }
 
+export interface LogEntry {
+  seq: number;
+  at: string;
+  /** PT-BR, ready to show. */
+  text: string;
+}
+
+export type CardShape = 'CIRCLE' | 'TRIANGLE' | 'SQUARE' | 'JOKER';
+
 export interface CardSnapshot {
-  id: string;
-  countryKey: string | null; // null for jokers
-  shape: 'CIRCLE' | 'TRIANGLE' | 'SQUARE' | 'JOKER';
+  code: number;
+  /** null for jokers. */
+  countryKey: string | null;
+  countryName: string | null;
+  shape: CardShape;
 }
 
 export interface GameStateSnapshot {
   matchId: string;
+  roomId: string;
   status: MatchStatus;
   currentTurnUserId: string;
   currentPhase: GamePhase;
+  /** Starts at 1. */
+  round: number;
   players: PlayerSnapshot[];
   countries: CountrySnapshot[];
   continents: ContinentSnapshot[];
-  turnNumber: number;
-  /** Only included for the viewer. */
+  /** Last 40 entries, chronological. */
+  log: LogEntry[];
+  winnerUserId: string | null;
+  winnerDisplayName: string | null;
+  winnerObjective: string | null;
+
+  // Caller's point of view — absent when the caller is not a player.
+  myObjective?: string | null;
   myCards?: CardSnapshot[];
-  /** Only included for the viewer. */
-  myObjective?: string;
-  /** Continent-bonus placement state, only for current player during ADD phase. */
-  continentBonusContext?: {
-    continentKey: string;
-    remaining: number;
-  } | null;
-  exchangeRound?: number;
-  /** Number of troops still to place for the current player in ADD phase. */
+  /** Troops the caller still has to place (general + continent bonus). */
   troopsToDeploy?: number;
+  /** 5 cards in hand during the caller's own ADD phase. */
+  mustExchange?: boolean;
+  /** At least one valid exchange in hand. */
+  canExchange?: boolean;
+  /** Troops awarded by the next exchange. */
+  exchangePrize?: number;
 }
 
 export interface AttackResultDto {
   srcCountry: number;
   targetCountry: number;
+  /** Attacker dice, as rolled by the server (always the maximum allowed). */
   attackers: number[];
   defense: number[];
   srcCountryLoss: number;
@@ -173,30 +196,22 @@ export interface AttackResultDto {
   playerDestroyed: boolean;
 }
 
-export type GameActionRequest =
-  | { type: 'DEPLOY'; country: number; count: number }
-  | { type: 'ATTACK'; source: number; target: number; attackerDice: number }
-  | { type: 'MOVE'; source: number; target: number; count: number }
-  | { type: 'MOVE_AFTER_CONQUEST'; source: number; target: number; count: number }
-  | { type: 'EXCHANGE_CARDS'; cardIds: string[] }
-  | { type: 'END_PHASE' }
-  | { type: 'END_TURN' };
+/** `POST /api/matches/{id}/attack`. */
+export interface AttackResponse {
+  result: AttackResultDto;
+  state: GameStateSnapshot;
+}
 
+/** `POST /api/matches/{id}/exchange-cards`. */
+export interface ExchangeCardsResponse {
+  troopsAwarded: number;
+  state: GameStateSnapshot;
+}
+
+/** STOMP envelope on `/topic/rooms/{id}` and `/topic/matches/{id}`. */
 export interface GameEvent<T = unknown> {
-  type: GameEventType;
-  matchId?: string;
-  roomId?: string;
+  type: string;
+  matchId?: string | null;
   payload: T;
   timestamp: string;
-}
-
-export interface MatchFinishedPayload {
-  winnerUserId: string;
-  winnerDisplayName: string;
-  objectiveText: string;
-  turnNumber: number;
-}
-
-export interface DiceRolledPayload extends AttackResultDto {
-  actorUserId: string;
 }

@@ -24,6 +24,9 @@ public class ClassicGamePlayer {
 	@Setter
 	private boolean canExchangeCards;
 
+	/** Who took this player's last territory; null while the player is still in the match. */
+	private ClassicGamePlayer eliminatedBy;
+
 
 	public ClassicGamePlayer(String userId, String nickName) {
 		this.userId = userId;
@@ -52,7 +55,10 @@ public class ClassicGamePlayer {
 
 	public void earnCountry(ClassicGameCountry unassignedCountry) {
 		unassignedCountry.changeOwner(this, this.getColor());
-		this.ownedCountries.add(unassignedCountry);
+	}
+
+	public void markEliminatedBy(ClassicGamePlayer conqueror) {
+		this.eliminatedBy = conqueror;
 	}
 
 	public void addTroops(int newTroops) {

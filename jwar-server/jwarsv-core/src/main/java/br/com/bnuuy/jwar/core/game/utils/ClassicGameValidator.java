@@ -14,7 +14,8 @@ import java.util.List;
 
 public class ClassicGameValidator {
 
-	private static final String NOT_ENOUGH_TROOPS_IN_CONTINENT = "Not enough troops available in continent to add";
+	private static final String NOT_ENOUGH_TROOPS_IN_CONTINENT =
+		"Não é possível adicionar tropas, excede o bônus disponível do continente";
 
 
 	private ClassicGameValidator() {}
@@ -35,7 +36,35 @@ public class ClassicGameValidator {
 
 	public static void isCountryOwner(int srcPlayer, ClassicGameCountry classicGameCountry) {
 		if (classicGameCountry.getOwnerCode() != srcPlayer) {
-			throw new GameRulesException("Não é possível exercutar a ação, o país de origem não pertence a voce");
+			throw new GameRulesException(String.format(
+				"Não é possível executar a ação, o território %s não pertence a você",
+				classicGameCountry.getCountry().getName()));
+		}
+	}
+
+	public static void isContinentOwner(int srcPlayer, ClassicGameContinent continent) {
+		if (continent.getGamePlayerOwner() != srcPlayer) {
+			throw new GameRulesException(String.format(
+				"O bônus de %s só pode ser colocado por quem domina o continente inteiro",
+				continent.getContinent().getName()));
+		}
+	}
+
+	public static void isMatchInProgress(boolean inProgress) {
+		if (!inProgress) {
+			throw new GameRulesException("A partida não está em andamento");
+		}
+	}
+
+	public static void isNotFirstRound(boolean firstRound) {
+		if (firstRound) {
+			throw new GameRulesException("Na primeira rodada só é permitido colocar exércitos");
+		}
+	}
+
+	public static void isPositiveQuantity(int qtdTroops) {
+		if (qtdTroops < 1) {
+			throw new GameRulesException("A quantidade de exércitos deve ser maior que zero");
 		}
 	}
 
@@ -61,7 +90,8 @@ public class ClassicGameValidator {
 			throw new GameRulesException("Não é possível atacar um país que te pertence");
 		}
 		if (!CountriesBordersUtil.hasBorder(src.getCountry(), target.getCountry())) {
-			throw new GameRulesException("Não é possível atacar o país de ortigem e destino não tem fronteira");
+			throw new GameRulesException(String.format("Não é possível atacar: %s e %s não fazem fronteira",
+				src.getCountry().getName(), target.getCountry().getName()));
 		}
 	}
 

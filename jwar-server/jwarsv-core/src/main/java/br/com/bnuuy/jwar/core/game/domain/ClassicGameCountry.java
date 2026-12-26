@@ -36,5 +36,6 @@ public class ClassicGameCountry {
 		this.owner = newOwner;
 		this.ownerCode = newOwner.getPlaySeq();
 		this.playerColor = playerColor;
+		newOwner.getOwnedCountries().add(this);
 	}
 }

@@ -1,89 +1,59 @@
-import { useEffect, useState } from 'react';
+import { useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { apiClient } from '@/lib/api';
-import { createStompClient } from '@/lib/stomp';
-import { useAuthStore } from '@/stores/useAuthStore';
-import type {
-  GameEvent,
-  GameStateSnapshot,
-  MatchFinishedPayload,
-} from '@/types/api';
-import type { ActionLogEntry } from '@/types/game';
+import { apiClient, isApiError } from '@/lib/api';
+import { useStompTopic } from '@/hooks/useStompTopic';
+import type { GameStateSnapshot } from '@/types/api';
+
+const POLL_INTERVAL_MS = 2500;
+const FINISHED_POLL_INTERVAL_MS = 15_000;
+
+/** The match no longer exists for us: polling it again cannot help. */
+function isTerminalError(err: unknown): boolean {
+  return isApiError(err) && [403, 404, 410].includes(err.httpStatus);
+}
 
 /**
- * Subscribes to the match snapshot and applies STOMP patches.
- * Returns both the snapshot and a chronological action log (UI-only).
+ * Match snapshot from the caller's point of view (contract §5):
+ * `GET /matches/{id}` polled every 2.5 s, plus a refetch on any STOMP event.
+ *
+ * `applySnapshot` puts the snapshot returned by an action straight into the
+ * cache, so the board updates without waiting for the next poll.
  */
 export function useMatch(matchId: string | undefined) {
   const queryClient = useQueryClient();
-  const getIdToken = useAuthStore((s) => s.getIdToken);
-  const [actionLog, setActionLog] = useState<ActionLogEntry[]>([]);
-  const [matchFinished, setMatchFinished] = useState<MatchFinishedPayload | null>(null);
 
   const query = useQuery<GameStateSnapshot>({
     queryKey: ['match', matchId],
     queryFn: async () => {
-      const { data } = await apiClient.get<GameStateSnapshot>(`/matches/${matchId}/state`);
+      const { data } = await apiClient.get<GameStateSnapshot>(`/matches/${matchId}`);
       return data;
     },
     enabled: !!matchId,
-    staleTime: 1000,
+    refetchInterval: (q) => {
+      if (isTerminalError(q.state.error)) return false;
+      // A finished match only changes by disappearing (server restart).
+      return q.state.data?.status === 'FINISHED' ? FINISHED_POLL_INTERVAL_MS : POLL_INTERVAL_MS;
+    },
+    retry: (failureCount, err) => !isTerminalError(err) && failureCount < 1,
+    staleTime: 0,
   });
 
-  useEffect(() => {
-    if (!matchId) return;
+  useStompTopic(matchId ? `/topic/matches/${matchId}` : null, () => {
+    void queryClient.invalidateQueries({ queryKey: ['match', matchId] });
+  });
 
-    const client = createStompClient({ getToken: getIdToken });
+  const applySnapshot = useCallback(
+    (snapshot: GameStateSnapshot) => {
+      // A poll that left before the action must not overwrite its result.
+      void queryClient.cancelQueries({ queryKey: ['match', matchId] });
+      queryClient.setQueryData(['match', matchId], snapshot);
+    },
+    [queryClient, matchId],
+  );
 
-    client.onConnect = () => {
-      client.subscribe(`/topic/matches/${matchId}`, (msg) => {
-        try {
-          const event = JSON.parse(msg.body) as GameEvent<unknown>;
-          handleMatchEvent(event);
-        } catch (err) {
-          // eslint-disable-next-line no-console
-          console.warn('[stomp] failed to parse match event', err);
-        }
-      });
-    };
+  const refresh = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: ['match', matchId] });
+  }, [queryClient, matchId]);
 
-    function handleMatchEvent(event: GameEvent<unknown>) {
-      switch (event.type) {
-        case 'STATE_PATCH':
-        case 'TROOPS_ADDED':
-        case 'TROOPS_MOVED':
-        case 'ATTACK_RESULT':
-        case 'PHASE_ENDED':
-        case 'TURN_CHANGED':
-          // FR-029 — on patch fail, fall back to a full refetch.
-          queryClient.invalidateQueries({ queryKey: ['match', matchId] });
-          appendLog({
-            type: event.type,
-            text: '',
-            timestamp: event.timestamp,
-          });
-          break;
-        case 'MATCH_FINISHED':
-          setMatchFinished(event.payload as MatchFinishedPayload);
-          queryClient.invalidateQueries({ queryKey: ['match', matchId] });
-          break;
-        default:
-          break;
-      }
-    }
-
-    function appendLog(entry: Omit<ActionLogEntry, 'id'>) {
-      setActionLog((prev) => [
-        ...prev,
-        { ...entry, id: `${entry.type}-${entry.timestamp}-${prev.length}` },
-      ]);
-    }
-
-    client.activate();
-    return () => {
-      void client.deactivate();
-    };
-  }, [matchId, getIdToken, queryClient]);
-
-  return { ...query, actionLog, matchFinished };
+  return { ...query, applySnapshot, refresh };
 }

@@ -25,8 +25,7 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 public class ExchangeCardsEvaluator {
 
-    private static final String INVALID_EXCHANGE_NOT_ENOUGH_CARDS = "Cannot exchange cards: player needs at least 3 cards but has [%d]";
-    private static final String INVALID_EXCHANGE_INVALID_COMBINATION = "Cannot exchange cards: selected cards do not form a valid combination";
+    private static final int EXCHANGE_SIZE = 3;
     private static final String CARDS_RETURNED_TO_DECK = "Returned [%d] cards to the deck and shuffled.";
     private static final String PLAYER_EXCHANGED_CARDS = "Player [%s] exchanged [%d] cards for [%d] troops (exchange #[%d]).";
     private static final String PLAYER_BONUS_TROOPS = "Player [%s] received [%d] bonus troops for owning country [%s] from exchanged card";
@@ -148,31 +147,47 @@ public class ExchangeCardsEvaluator {
      * @throws GameRulesException if the cards cannot be exchanged
      */
     public static void validateExchange(ClassicGamePlayer player, List<Integer> countryCodes) {
-		// Validate country codes
-		if (countryCodes == null || countryCodes.size() < 3) {
-			throw new GameRulesException("Card exchange requires at least 3 cards");
+		if (countryCodes == null || countryCodes.size() != EXCHANGE_SIZE
+			|| new HashSet<>(countryCodes).size() != EXCHANGE_SIZE) {
+			throw new GameRulesException("A troca exige exatamente 3 cartas diferentes");
 		}
 
 		List<EClassicCountryCard> cards = new ArrayList<>();
 		for (Integer countryCode : countryCodes) {
-			// Get the card for this country code
 			EClassicCountryCard card = EClassicCountryCard.getByCountryCode(countryCode);
-
-			// Check if the player has this card
 			if (!player.getCards().contains(card)) {
-				throw new GameRulesException("Player does not have the card for country code: " + countryCode);
+				throw new GameRulesException("Você não tem a carta de " + card.getCountry().getName());
 			}
-
 			cards.add(card);
 		}
 
-		if (cards.size() < 3) {
-            throw new GameRulesException(format(INVALID_EXCHANGE_NOT_ENOUGH_CARDS, cards.size()));
-        }
-
         if (!playerExchangeAvailable(cards)) {
-            throw new GameRulesException(INVALID_EXCHANGE_INVALID_COMBINATION);
+            throw new GameRulesException(
+				"Combinação inválida: a troca exige 3 cartas com figuras iguais ou 3 com figuras diferentes");
         }
+    }
+
+    /**
+     * Picks three cards of the hand that form a valid exchange.
+     *
+     * @param playerCards the player's hand
+     * @return the country codes of the three cards, or an empty list when no exchange is possible
+     */
+    public static List<Integer> findExchangeableCards(List<EClassicCountryCard> playerCards) {
+        if (playerCards == null) {
+            return List.of();
+        }
+        for (int i = 0; i < playerCards.size(); i++) {
+            for (int j = i + 1; j < playerCards.size(); j++) {
+                for (int k = j + 1; k < playerCards.size(); k++) {
+                    List<EClassicCountryCard> trio = List.of(playerCards.get(i), playerCards.get(j), playerCards.get(k));
+                    if (playerExchangeAvailable(trio)) {
+                        return trio.stream().map(card -> card.getCountry().getCode()).toList();
+                    }
+                }
+            }
+        }
+        return List.of();
     }
 
     /**

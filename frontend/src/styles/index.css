@@ -46,6 +46,27 @@ html {
   background: theme('colors.table.600');
 }
 
+/* Match screen: exactly one viewport tall (dynamic units on mobile browsers),
+   clear of notches in landscape. */
+.match-screen {
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* Marching outline of valid attack/move targets on the board. */
+@keyframes territory-march {
+  to {
+    stroke-dashoffset: -38;
+  }
+}
+.territory-march {
+  animation: territory-march 1.2s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

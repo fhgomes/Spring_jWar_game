@@ -9,7 +9,7 @@ public enum EGameColors {
 	RED(3L, "Vermelho"),
 	GREEN(4L, "Verde"),
 	PURPLE(5L, "Roxo"),
-	BLUE(6L, "Blue");
+	BLUE(6L, "Azul");
 
 	private final long code;
 	private final String name;

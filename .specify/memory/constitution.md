@@ -1,6 +1,10 @@
 <!--
   Sync Impact Report
   ==================
+  1.0.0 → 1.0.1 (2026-12-26, PATCH): Development Workflow — agents may commit and push
+  (owner decision). Principles I–V unchanged. Synced: CLAUDE.md, AGENTS.md,
+  .ai/tech-best-practices.md §8 and §12.
+
   Version change: 0.0.0 (template) → 1.0.0 (initial ratification)
 
   Added principles:
@@ -95,8 +99,9 @@ complexity MUST justify its existence against a simpler alternative.
 - All code changes MUST compile and pass existing tests before being
   considered complete.
 - Build command: `./gradlew build` (from `jwar-server/` directory).
-- Git operations (commit, push, PR) are handled manually by the developer.
-  Automated agents MUST NOT perform git operations.
+- Automated agents MAY commit and push work that builds and passes its tests.
+  They MUST NOT force-push, rewrite history, or commit secrets or
+  host-specific files (the repository is public).
 - New features SHOULD follow the spec-driven development flow:
   constitution -> specify -> plan -> tasks -> implement.
 
@@ -115,4 +120,4 @@ ad-hoc practices.
   the principles defined here. Violations MUST be resolved before
   the code is accepted.
 
-**Version**: 1.0.0 | **Ratified**: 2025-05-15 | **Last Amended**: 2025-05-15
+**Version**: 1.0.1 | **Ratified**: 2025-05-15 | **Last Amended**: 2026-12-26

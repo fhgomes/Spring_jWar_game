@@ -24,7 +24,11 @@ public class ClassicGameContinent {
 		this.availableTroopsCount -= usedTroops;
 	}
 
+	/** The bonus pool belongs to whoever held the continent when it was granted: a new owner starts empty. */
 	public void changeOwner(int gamePlayerOwner) {
+		if (this.gamePlayerOwner != gamePlayerOwner) {
+			this.availableTroopsCount = 0;
+		}
 		this.gamePlayerOwner = gamePlayerOwner;
 	}
 

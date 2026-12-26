@@ -14,6 +14,8 @@ interface ModalProps {
   isStatic?: boolean;
   /** Hide the close (X) icon. */
   hideCloseButton?: boolean;
+  /** `data-testid` of the dialog panel. */
+  testId?: string;
 }
 
 const SIZE: Record<NonNullable<ModalProps['size']>, string> = {
@@ -32,6 +34,7 @@ export function Modal({
   size = 'md',
   isStatic = false,
   hideCloseButton = false,
+  testId,
 }: ModalProps) {
   return (
     <Transition show={open} as={Fragment}>
@@ -65,8 +68,9 @@ export function Modal({
               leaveTo="opacity-0 scale-95"
             >
               <Dialog.Panel
+                data-testid={testId}
                 className={cn(
-                  'relative w-full rounded-lg border border-table-700 bg-table-800 p-6 shadow-strong',
+                  'relative w-full rounded-lg border border-table-700 bg-table-800 p-5 shadow-strong sm:p-6',
                   SIZE[size],
                 )}
               >

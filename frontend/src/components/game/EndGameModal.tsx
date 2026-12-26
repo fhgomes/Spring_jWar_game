@@ -1,47 +1,65 @@
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router-dom';
+import { Trophy } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
-import type { MatchFinishedPayload } from '@/types/api';
 
 interface Props {
   open: boolean;
-  payload: MatchFinishedPayload | null;
+  winnerName: string | null;
+  winnerObjective: string | null;
+  /** The viewer is the winner. */
+  viewerWon: boolean;
   onViewFinalMap(): void;
+  onBackToLobby(): void;
 }
 
-export function EndGameModal({ open, payload, onViewFinalMap }: Props) {
+export function EndGameModal({
+  open,
+  winnerName,
+  winnerObjective,
+  viewerWon,
+  onViewFinalMap,
+  onBackToLobby,
+}: Props) {
   const { t } = useTranslation();
-  const navigate = useNavigate();
-
-  if (!payload) return null;
 
   return (
     <Modal
       open={open}
-      onClose={() => undefined}
-      isStatic
+      onClose={onViewFinalMap}
       hideCloseButton
-      title={t('match.end_game_title', { name: payload.winnerDisplayName })}
-      size="lg"
+      testId="endgame"
+      title={
+        <span className="flex items-center gap-2">
+          <Trophy className="h-6 w-6 shrink-0 text-army-yellow" aria-hidden="true" />
+          <span data-testid="endgame-winner">
+            {viewerWon
+              ? t('match.end_game_you_won')
+              : t('match.end_game_title', { name: winnerName ?? '—' })}
+          </span>
+        </span>
+      }
+      size="md"
     >
       <div className="space-y-4">
-        <p className="text-sm text-table-100">
-          {t('match.end_game_objective', { text: payload.objectiveText })}
-        </p>
-
-        <div className="grid grid-cols-2 gap-3 rounded-md border border-table-700 bg-table-900 p-3 text-sm">
+        {winnerObjective && (
           <div>
-            <p className="text-table-300">Turnos jogados</p>
-            <p className="text-lg font-bold text-army-white">{payload.turnNumber}</p>
+            <p className="text-xs font-semibold uppercase tracking-wide text-table-200">
+              {t('match.end_game_objective')}
+            </p>
+            <p className="mt-1 text-sm leading-relaxed text-army-white" data-testid="endgame-objective">
+              {winnerObjective}
+            </p>
           </div>
-        </div>
+        )}
 
-        <div className="flex justify-end gap-2">
-          <Button variant="ghost" onClick={onViewFinalMap}>
+        <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
+          <Button variant="secondary" size="lg" data-testid="endgame-view-map" onClick={onViewFinalMap}>
             {t('match.view_final_map')}
           </Button>
-          <Button onClick={() => navigate('/lobby')}>{t('match.back_to_lobby')}</Button>
+          <Button size="lg" data-testid="endgame-lobby" onClick={onBackToLobby}>
+            {t('match.back_to_lobby')}
+          </Button>
         </div>
       </div>
     </Modal>

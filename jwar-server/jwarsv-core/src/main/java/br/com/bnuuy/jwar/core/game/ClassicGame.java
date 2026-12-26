@@ -6,17 +6,21 @@ import static br.com.bnuuy.jwar.core.game.ClassicGameConstants.TURN_PHASE_MOVE;
 import static br.com.bnuuy.jwar.core.game.utils.ClassicGameValidator.validatePlayersToStart;
 import static java.lang.String.format;
 
+import br.com.bnuuy.jwar.core.exceptions.GameRulesException;
 import br.com.bnuuy.jwar.core.game.domain.AttackResultVO;
 import br.com.bnuuy.jwar.core.game.domain.ClassicGameContinent;
 import br.com.bnuuy.jwar.core.game.domain.ClassicGameCountry;
 import br.com.bnuuy.jwar.core.game.domain.ClassicGamePlayer;
 import br.com.bnuuy.jwar.core.game.map.EClassicCountryCard;
 import br.com.bnuuy.jwar.core.game.map.EGameColors;
+import br.com.bnuuy.jwar.core.game.map.EObjectiveCard;
 import br.com.bnuuy.jwar.core.game.utils.CardExchangeState;
 import br.com.bnuuy.jwar.core.game.utils.ClassicGameDist;
 import br.com.bnuuy.jwar.core.game.utils.EndGameEvaluator;
 import br.com.bnuuy.jwar.core.game.utils.ExchangeCardsEvaluator;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -65,13 +69,13 @@ public class ClassicGame {
 	@Getter
 	private int qtdPlayers;
 
+	/**
+	 * Round being played, starting at 1. A round ends when the turn passes from the last
+	 * player in the sequence back to the first one.
+	 */
 	@Getter
 	@Setter
-	private boolean firstRound;
-
-	@Getter
-	@Setter
-	private boolean secondRound;
+	private int round;
 
 	@Getter
 	@Setter
@@ -106,8 +110,7 @@ public class ClassicGame {
 		this.cardsDeck = new ArrayList<>();
 		this.hasConqueredCountryThisTurn = false;
 		this.cardExchangeState = new CardExchangeState();
-		this.firstRound = true;
-		this.secondRound = false;
+		this.round = 0;
 		this.turnPhase = TURN_PHASE_ADD;
 		this.matchId = UUID.randomUUID();
 		this.matchStatus = MatchStatus.LOBBY;
@@ -127,10 +130,10 @@ public class ClassicGame {
 		classicGameDist.initializeRoundCardsDeck(cardsDeck);
 
 		// Initialize the end game evaluator
-		endGameEvaluator = new EndGameEvaluator(continentOwners, playersByColor, players);
+		endGameEvaluator = new EndGameEvaluator(continentOwners, playersByColor);
 
 		// Initialize attack result processor
-		attackResProcessor = new ClassicGameAttackResProcessor(continentOwners, endGameEvaluator, cardsDeck);
+		attackResProcessor = new ClassicGameAttackResProcessor(continentOwners, cardsDeck);
 
 		// Initialize the card exchange evaluator
 		exchangeCardsEvaluator = new ExchangeCardsEvaluator(countries, cardsDeck, cardExchangeState);
@@ -155,17 +158,20 @@ public class ClassicGame {
 		// Initialize continent ownership and continentOwners map
 		classicGameDist.initializeContinentOwners(continents, continentOwners);
 
-		currentPlayer = 1;
 		matchStatus = MatchStatus.IN_PROGRESS;
-		turnToNextPlayer();
-		//send update to all players
-		//let all players know its first player turn
+		round = 1;
+		currentPlayer = 1;
+		startTurn();
 	}
 
 	/**
-	 * Advances the game to the next player's turn.
+	 * Ends the current player's turn and hands the turn to the next player still in the match.
 	 */
 	public void turnToNextPlayer() {
+		if (matchStatus != MatchStatus.IN_PROGRESS) {
+			return;
+		}
+
 		// Check if the current player has won at the end of their turn
 		ClassicGamePlayer currentPlayerObj = players.get(currentPlayer);
 		if (endGameEvaluator.hasPlayerWon(currentPlayerObj)) {
@@ -175,36 +181,28 @@ public class ClassicGame {
 			return;
 		}
 
-		// Check if the current player conquered a country during their turn
-		// If so, give them a card (unless they already have the maximum)
-		if (hasConqueredCountryThisTurn) {
+		// Manual §9: one card per turn in which at least one territory was conquered
+		if (hasConqueredCountryThisTurn && !cardsDeck.isEmpty()) {
 			classicGameDist.drawCardForPlayer(cardsDeck, currentPlayerObj);
-
-			// Reset the flag for the next player
-			hasConqueredCountryThisTurn = false;
 		}
 
+		setNextPlayer();
+		startTurn();
+	}
+
+	/**
+	 * Opens the turn of the current player: back to the ADD phase with the troops of
+	 * Manual §4 (territories and whole continents) waiting to be placed.
+	 */
+	private void startTurn() {
+		hasConqueredCountryThisTurn = false;
 		// New turn — reset per-turn move tracking (Manual §8)
 		movedTroopsInto.clear();
-
 		this.turnPhase = TURN_PHASE_ADD;
-		setNextPlayer();
-		if (firstRound || secondRound) {
-			classicGameDist.distributeFirstRoundsTroops(qtdPlayers, players.get(currentPlayer));
-
-			if (currentPlayer == qtdPlayers) {
-				if (firstRound) {
-					firstRound = false;
-					secondRound = true;
-				} else if (secondRound) {
-					secondRound = false;
-				}
-			}
-			return;
-		}
-
-		classicGameDist.distributeRoundTroops(players.get(currentPlayer), continentOwners.get(currentPlayer));
-		//let all players know its next player turn
+		List<ClassicGameContinent> ownedContinents = continents.values().stream()
+			.filter(continent -> continent.getGamePlayerOwner() == currentPlayer)
+			.toList();
+		classicGameDist.distributeRoundTroops(players.get(currentPlayer), ownedContinents);
 	}
 
 	/**
@@ -217,27 +215,105 @@ public class ClassicGame {
 		log.info(format("Match [%s] finished. Winner: [%s].", matchId, winner.getNickName()));
 	}
 
+	/** Moves to the next player that still owns territories; eliminated players are skipped. */
 	private void setNextPlayer() {
-		if (currentPlayer == qtdPlayers) {
-			currentPlayer = 1;
-			return;
-		}
-		currentPlayer++;
+		int next = currentPlayer;
+		do {
+			next = next == qtdPlayers ? 1 : next + 1;
+			if (next == 1) {
+				round++;
+			}
+		} while (next != currentPlayer && players.get(next).getOwnedCountries().isEmpty());
+		currentPlayer = next;
+	}
+
+	public boolean isFirstRound() {
+		return round == 1;
 	}
 
 	public ClassicGameCountry getCountry(int tgtCountry) {
 		return countries.get(tgtCountry);
 	}
 
+	public ClassicGameCountry requireCountry(int countryCode) {
+		ClassicGameCountry country = countries.get(countryCode);
+		if (country == null) {
+			throw new GameRulesException(format("Território de código [%d] não existe", countryCode));
+		}
+		return country;
+	}
+
+	public Collection<ClassicGameCountry> getCountries() {
+		return countries.values();
+	}
+
 	public ClassicGameContinent getContinent(int tgtCont) {
 		return continents.get(tgtCont);
+	}
+
+	public Collection<ClassicGameContinent> getContinents() {
+		return continents.values();
 	}
 
 	public ClassicGamePlayer getPlayer(int tgtPlayer) {
 		return players.get(tgtPlayer);
 	}
 
+	/** All players of the match, eliminated ones included, in playing order. */
+	public List<ClassicGamePlayer> getPlayers() {
+		List<ClassicGamePlayer> ordered = new ArrayList<>(players.values());
+		ordered.sort(Comparator.comparingInt(ClassicGamePlayer::getPlaySeq));
+		return ordered;
+	}
+
+	public long countActivePlayers() {
+		return players.values().stream().filter(player -> !player.getOwnedCountries().isEmpty()).count();
+	}
+
+	/**
+	 * Troops the player still has to place: the ones that may go anywhere plus the unspent
+	 * bonus of every continent the player owns.
+	 */
+	public int getTroopsToDeploy(int playerSeq) {
+		ClassicGamePlayer player = players.get(playerSeq);
+		if (player == null) {
+			return 0;
+		}
+		int continentBonus = continents.values().stream()
+			.filter(continent -> continent.getGamePlayerOwner() == playerSeq)
+			.mapToInt(ClassicGameContinent::getAvailableTroopsCount)
+			.sum();
+		return player.getAvailableTroops() + continentBonus;
+	}
+
+	/** Manual §10.2: with 5 cards in hand the player must exchange in their own turn. */
+	public boolean mustExchangeCards(int playerSeq) {
+		ClassicGamePlayer player = players.get(playerSeq);
+		return player != null
+			&& matchStatus == MatchStatus.IN_PROGRESS
+			&& playerSeq == currentPlayer
+			&& turnPhase == TURN_PHASE_ADD
+			&& player.hasMaxCards();
+	}
+
+	/** The objective as it applies to the player right now, in PT-BR. */
+	public String describeObjective(ClassicGamePlayer player) {
+		if (endGameEvaluator == null) {
+			EObjectiveCard objective = player.getGameObjective();
+			return objective == null ? null : objective.getDescription();
+		}
+		return endGameEvaluator.describeObjective(player);
+	}
+
+	/**
+	 * Closes the ADD phase. In the first round the turn ends here: the manual only allows
+	 * placing armies in it, attacks and moves start in the second round.
+	 */
 	public void endTurnAddPhase() {
+		if (isFirstRound()) {
+			turnToNextPlayer();
+			return;
+		}
 		this.turnPhase = TURN_PHASE_ATTACK;
 	}
 
@@ -271,6 +347,7 @@ public class ClassicGame {
 	 * @return the result of the attack
 	 */
 	public AttackResultVO attack(ClassicGameCountry srcCountry, ClassicGameCountry tgtCountry) {
+		ClassicGamePlayer attackingPlayer = srcCountry.getOwner();
 		AttackResultVO attackRes = ClassicGameAttacker.attack(srcCountry, tgtCountry);
 
 		// Use the instance of attackResProcessor to process the attack result
@@ -280,11 +357,12 @@ public class ClassicGame {
 		if (attackRes.isConquered()) {
 			hasConqueredCountryThisTurn = true;
 
-			// Check if the attacking player has won
-			ClassicGamePlayer attackingPlayer = srcCountry.getOwner();
 			if (endGameEvaluator.hasPlayerWon(attackingPlayer)) {
 				log.info(format("Player [%s] has won the game by completing their objective after conquering [%s]!",
 					attackingPlayer.getNickName(), tgtCountry.getCountry().getName()));
+				finishMatch(attackingPlayer);
+			} else if (countActivePlayers() == 1) {
+				log.info(format("Player [%s] is the last one standing.", attackingPlayer.getNickName()));
 				finishMatch(attackingPlayer);
 			}
 		}

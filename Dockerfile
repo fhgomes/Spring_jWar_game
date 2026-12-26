@@ -22,6 +22,12 @@ RUN npm ci --no-audit --no-fund
 
 # Build frontend
 COPY frontend/ ./
+# Build-time switches of the SPA (see specs/013-dev-playable/contract.md):
+#   VITE_AUTH_MODE  firebase (default) | guest
+#   VITE_BASE_PATH  path prefix the SPA is served under, with trailing slash (default /)
+ARG VITE_AUTH_MODE=firebase
+ARG VITE_BASE_PATH=/
+ENV VITE_AUTH_MODE=${VITE_AUTH_MODE} VITE_BASE_PATH=${VITE_BASE_PATH}
 # Vite defaults to ./dist; we deliberately override outDir so a stand-alone
 # `docker build` produces the bundle in a known location regardless of how
 # `vite.config.ts` is configured by the frontend agent.

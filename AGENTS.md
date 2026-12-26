@@ -58,7 +58,7 @@ Spring_jWar_game/
 │   ├── tech-guide.md               ← architecture + design patterns reference
 │   └── tech-best-practices.md      ← project-specific conventions + PR checklist
 ├── .specify/
-│   ├── memory/constitution.md      ← v1.0.0 — five binding principles
+│   ├── memory/constitution.md      ← v1.0.1 — five binding principles
 │   ├── templates/                  ← Spec-Kit templates
 │   └── workflows/speckit/          ← spec → plan → tasks → implement
 ├── .claude/skills/speckit-*/       ← nine Spec-Kit skills (specify, plan, tasks, etc.)
@@ -93,7 +93,7 @@ Any code change MUST pass `./gradlew build` before being considered done
 
 ## 5. The five constitution principles (read these before touching code)
 
-Source: [`.specify/memory/constitution.md`](./.specify/memory/constitution.md) v1.0.0.
+Source: [`.specify/memory/constitution.md`](./.specify/memory/constitution.md) v1.0.1.
 
 | # | Principle | One-liner |
 |---|---|---|
@@ -167,9 +167,10 @@ Bind it in `jwarsv-sboot` (config, beans, controllers). **Never** import HTTP fr
 These rules apply to **every** AI coding agent operating in this repo,
 regardless of which tool is invoking it:
 
-1. **Never `git commit`, `git push`, or open pull requests.** All git
-   operations are performed manually by the developer. This is explicit
-   in `CLAUDE.md` and project policy.
+1. **Commit and push are allowed** (owner decision, 2026-12-26; replaces the old
+   "never commit" rule). Commit only work that builds and passes its tests.
+   Never force-push, never rewrite history, never commit secrets or
+   host-specific files. The repository is public.
 2. **Never reintroduce Tomcat.** It is globally excluded at
    `jwar-server/build.gradle` (`exclude module: 'spring-boot-starter-tomcat'`).
    Undertow is the chosen server.
@@ -225,4 +226,4 @@ in `.specify/templates/`.
 
 ---
 
-**Document version**: 1.0.0 · **Aligned with**: Constitution v1.0.0
+**Document version**: 1.0.0 · **Aligned with**: Constitution v1.0.1

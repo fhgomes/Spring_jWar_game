@@ -92,3 +92,7 @@ e2e/.env
 ### Frontend build outputs ###
 frontend/node_modules
 frontend/dist
+
+### Hosted DEV stack (host-specific, never tracked) ###
+docker-compose.dev.override.yml
+!.env.dev.example

@@ -23,6 +23,5 @@ export const googleProvider = new GoogleAuthProvider();
 // Default to local persistence (FR-009 of spec 008).
 // If IndexedDB is unavailable (private mode), Firebase falls back to in-memory.
 setPersistence(auth, browserLocalPersistence).catch((err) => {
-  // eslint-disable-next-line no-console
   console.warn('[firebase] could not set local persistence, falling back to in-memory:', err);
 });

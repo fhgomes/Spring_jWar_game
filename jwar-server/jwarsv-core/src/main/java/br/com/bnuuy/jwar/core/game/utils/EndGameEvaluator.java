@@ -25,12 +25,10 @@ public class EndGameEvaluator {
      *
      * @param continentOwners map of player IDs to the continents they own
      * @param playersByColor map of player colors to player objects
-     * @param playersById map of player IDs to player objects
      */
     public EndGameEvaluator(
             Map<Integer, List<ClassicGameContinent>> continentOwners,
-            Map<EGameColors, ClassicGamePlayer> playersByColor,
-            Map<Integer, ClassicGamePlayer> playersById) {
+            Map<EGameColors, ClassicGamePlayer> playersByColor) {
 
         this.evaluators = new HashMap<>();
 
@@ -39,7 +37,7 @@ public class EndGameEvaluator {
         evaluators.put(EObjectiveType.CONQUER_TERRITORIES_WITH_TROOPS, new TerritoryObjectiveEvaluator());
         evaluators.put(EObjectiveType.CONQUER_CONTINENTS, new ContinentObjectiveEvaluator(continentOwners));
         evaluators.put(EObjectiveType.CONQUER_CONTINENTS_PLUS_ONE, new ContinentObjectiveEvaluator(continentOwners));
-        evaluators.put(EObjectiveType.DESTROY_PLAYER, new DestroyPlayerObjectiveEvaluator(playersByColor, playersById));
+        evaluators.put(EObjectiveType.DESTROY_PLAYER, new DestroyPlayerObjectiveEvaluator(playersByColor));
     }
 
     /**
@@ -60,5 +58,20 @@ public class EndGameEvaluator {
         }
 
         return evaluator.hasCompletedObjective(player, objective);
+    }
+
+    /**
+     * Text of the objective the player is actually pursuing right now.
+     *
+     * @param player the player
+     * @return the objective text in PT-BR, or null when the player has no objective yet
+     */
+    public String describeObjective(ClassicGamePlayer player) {
+        EObjectiveCard objective = player.getGameObjective();
+        if (objective == null) {
+            return null;
+        }
+        ObjectiveEvaluator evaluator = evaluators.get(objective.getType());
+        return evaluator == null ? objective.getDescription() : evaluator.describe(player, objective);
     }
 }

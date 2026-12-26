@@ -9,19 +9,21 @@ import java.util.Map;
 
 /**
  * Evaluator for objectives that require destroying a specific player's army.
- * If the target player is already destroyed by another player, the objective
- * changes to conquering 24 territories.
+ *
+ * <p>The objective is completed by whoever takes the target's last territory. It is
+ * replaced by "conquer 24 territories" when it cannot be completed any more: the target
+ * is the player's own colour, the colour is not in the match, or another player
+ * eliminated the target first.</p>
  */
 public class DestroyPlayerObjectiveEvaluator implements ObjectiveEvaluator {
 
-    private final Map<EGameColors, ClassicGamePlayer> playersByColor;
-    private final Map<Integer, ClassicGamePlayer> playersById;
+    private static final EObjectiveCard FALLBACK = EObjectiveCard.CONQUER_24_TERRITORIES;
 
-    public DestroyPlayerObjectiveEvaluator(
-            Map<EGameColors, ClassicGamePlayer> playersByColor,
-            Map<Integer, ClassicGamePlayer> playersById) {
+    private final Map<EGameColors, ClassicGamePlayer> playersByColor;
+    private final TerritoryObjectiveEvaluator fallbackEvaluator = new TerritoryObjectiveEvaluator();
+
+    public DestroyPlayerObjectiveEvaluator(Map<EGameColors, ClassicGamePlayer> playersByColor) {
         this.playersByColor = playersByColor;
-        this.playersById = playersById;
     }
 
     @Override
@@ -29,20 +31,37 @@ public class DestroyPlayerObjectiveEvaluator implements ObjectiveEvaluator {
         if (objective.getType() != EObjectiveType.DESTROY_PLAYER) {
             return false;
         }
-
-        EGameColors targetColor = objective.getTargetPlayerColor();
-        ClassicGamePlayer targetPlayer = playersByColor.get(targetColor);
-
-        // If the target player doesn't exist or has no countries, check if the player destroyed them
-        if (targetPlayer == null || targetPlayer.getOwnedCountries().isEmpty()) {
-            // If the player is the one who destroyed the target player, they've completed the objective
-            // This would need to be tracked elsewhere, for now we'll just check if they have 24 territories
-
-            // Create a TerritoryObjectiveEvaluator to check if the player has 24 territories
-            TerritoryObjectiveEvaluator territoryEvaluator = new TerritoryObjectiveEvaluator();
-            return territoryEvaluator.hasCompletedObjective(player, EObjectiveCard.CONQUER_24_TERRITORIES);
+        if (fallbackReason(player, objective) != null) {
+            return fallbackEvaluator.hasCompletedObjective(player, FALLBACK);
         }
+        ClassicGamePlayer target = playersByColor.get(objective.getTargetPlayerColor());
+        return target.getEliminatedBy() == player;
+    }
 
-        return false;
+    @Override
+    public String describe(ClassicGamePlayer player, EObjectiveCard objective) {
+        String reason = fallbackReason(player, objective);
+        if (reason == null) {
+            return objective.getDescription();
+        }
+        return FALLBACK.getDescription() + " (" + reason + ")";
+    }
+
+    /** Why the card no longer applies, or null while the target can still be destroyed by the player. */
+    private String fallbackReason(ClassicGamePlayer player, EObjectiveCard objective) {
+        EGameColors targetColor = objective.getTargetPlayerColor();
+        String army = "o exército " + targetColor.getName().toUpperCase();
+        ClassicGamePlayer target = playersByColor.get(targetColor);
+        if (target == null) {
+            return army + " não está na partida";
+        }
+        if (target == player) {
+            return army + " é o seu";
+        }
+        ClassicGamePlayer eliminatedBy = target.getEliminatedBy();
+        if (eliminatedBy != null && eliminatedBy != player) {
+            return army + " foi destruído por outro jogador";
+        }
+        return null;
     }
 }

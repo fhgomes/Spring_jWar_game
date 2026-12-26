@@ -1,42 +1,40 @@
 import axios, { type AxiosError, type AxiosInstance, type InternalAxiosRequestConfig } from 'axios';
+import { API_BASE_URL } from '@/lib/env';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useToastStore } from '@/stores/useToastStore';
 
 /**
- * Typed error from the backend envelope.
- *   { code: string; message: string; details?: unknown }
+ * Typed error from the backend envelope `{ code, message, ... }`.
+ * `message` is PT-BR text the server means to be shown (e.g. `GAME_RULE`).
  */
 export class ApiError extends Error {
   public readonly code: string;
   public readonly httpStatus: number;
-  public readonly details: unknown;
 
-  constructor(code: string, message: string, httpStatus: number, details: unknown = null) {
+  constructor(code: string, message: string, httpStatus: number) {
     super(message);
     this.code = code;
     this.httpStatus = httpStatus;
-    this.details = details;
     this.name = 'ApiError';
   }
 }
 
 interface BackendErrorEnvelope {
-  code: string;
-  message: string;
-  details?: unknown;
+  code?: string;
+  message?: string;
 }
 
 const pkgVersion = '0.1.0';
 
 export const apiClient: AxiosInstance = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL ?? '/api',
+  baseURL: API_BASE_URL,
   timeout: 15_000,
   headers: {
     'X-Client-Version': pkgVersion,
   },
 });
 
-// Request interceptor — attach Firebase ID token
+// Request interceptor — attach the session token (guest token or Firebase ID token).
 apiClient.interceptors.request.use(async (config: InternalAxiosRequestConfig) => {
   const token = await useAuthStore.getState().getIdToken();
   if (token) {
@@ -45,56 +43,72 @@ apiClient.interceptors.request.use(async (config: InternalAxiosRequestConfig) =>
   return config;
 });
 
-// Response interceptor — convert errors to ApiError, handle 401 silent refresh once.
-let refreshAttempted = false;
+/** Polling keeps failing while offline: show the "no connection" toast at most this often. */
+const NETWORK_TOAST_INTERVAL_MS = 15_000;
+let lastNetworkToastAt = 0;
+
+type RetriableConfig = InternalAxiosRequestConfig & { _retriedAfterRefresh?: boolean };
+
+// Response interceptor — convert errors to ApiError; on 401 refresh once, then sign out.
 apiClient.interceptors.response.use(
-  (resp) => {
-    refreshAttempted = false;
-    return resp;
-  },
+  (resp) => resp,
   async (error: AxiosError<BackendErrorEnvelope>) => {
     // Network / timeout — no `response` object
     if (!error.response) {
-      useToastStore.getState().push({
-        variant: 'error',
-        title: 'Sem conexão com o servidor.',
-      });
+      const now = Date.now();
+      if (now - lastNetworkToastAt > NETWORK_TOAST_INTERVAL_MS) {
+        lastNetworkToastAt = now;
+        useToastStore.getState().push({
+          variant: 'error',
+          title: 'Sem conexão com o servidor.',
+        });
+      }
       return Promise.reject(new ApiError('NETWORK_ERROR', 'Sem conexão com o servidor.', 0));
     }
 
     const status = error.response.status;
     const data = error.response.data;
+    const config = error.config as RetriableConfig | undefined;
 
-    // Silent token refresh on first 401
-    if (status === 401 && !refreshAttempted) {
-      refreshAttempted = true;
-      try {
-        await useAuthStore.getState().refreshIdToken();
-        // Retry original request once
-        if (error.config) {
-          return apiClient.request(error.config);
+    if (status === 401) {
+      const auth = useAuthStore.getState();
+      // Firebase ID tokens expire: refresh once and replay. Guest tokens do not.
+      if (auth.firebaseUser && config && !config._retriedAfterRefresh) {
+        config._retriedAfterRefresh = true;
+        try {
+          await auth.refreshIdToken();
+          return await apiClient.request(config);
+        } catch (retryError) {
+          if (retryError instanceof ApiError && retryError.httpStatus !== 401) {
+            return Promise.reject(retryError);
+          }
+          // still unauthorised — fall through to sign-out
         }
-      } catch {
-        // fallthrough — sign out + redirect
       }
-      await useAuthStore.getState().signOut();
-      useToastStore.getState().push({
-        variant: 'warning',
-        title: 'Sua sessão expirou. Entre novamente.',
-      });
+      if (useAuthStore.getState().status === 'signed-in') {
+        await auth.signOut();
+        useToastStore.getState().push({
+          variant: 'warning',
+          title: 'Sua sessão expirou. Entre novamente.',
+        });
+      }
     }
 
-    const apiErr = new ApiError(
-      data?.code ?? 'UNKNOWN_ERROR',
-      data?.message ?? error.message ?? 'Erro desconhecido.',
-      status,
-      data?.details ?? null,
+    return Promise.reject(
+      new ApiError(
+        data?.code ?? 'UNKNOWN_ERROR',
+        data?.message ?? error.message ?? 'Erro desconhecido.',
+        status,
+      ),
     );
-
-    return Promise.reject(apiErr);
   },
 );
 
 export function isApiError(err: unknown): err is ApiError {
   return err instanceof ApiError;
+}
+
+/** Message fit for a toast: the server's PT-BR text when there is one. */
+export function errorMessage(err: unknown, fallback: string): string {
+  return isApiError(err) && err.message ? err.message : fallback;
 }

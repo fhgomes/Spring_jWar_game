@@ -303,8 +303,8 @@ Run before requesting review:
 - [ ] Did not re-add `spring-boot-starter-tomcat` (it's globally excluded).
 - [ ] Constitution version not changed by this PR (unless this PR is an
       explicit amendment with sync-impact report).
-- [ ] No commit / push / PR was performed by an automated agent - developer
-      runs git operations manually.
+- [ ] Commits made by an automated agent build, pass their tests, carry no
+      secrets or host-specific files, and were not force-pushed.
 
 ---
 
@@ -400,18 +400,18 @@ Keep this section brief - operational concerns are mostly inherited:
 
 ## 12. Git rules
 
-**AI and automated agents MUST NOT**:
+Since 2026-12-26 (owner decision, constitution 1.0.1) AI and automated agents
+**MAY** run `git commit` and `git push` in this repository.
 
-- Run `git commit`.
-- Run `git push`.
-- Open pull requests (`gh pr create`).
+They still MUST NOT:
+
+- Force-push or rewrite published history.
+- Commit secrets (`.env*`, `secrets/`) or host-specific files (untracked overrides).
+- Put private infrastructure details in tracked files: the repository is public.
 - Modify `.git/` config.
 
-The developer (Fernando Gomes) handles every git operation manually. This is a
-hard rule from `CLAUDE.md` and the constitution's Development Workflow section.
-
-When work is "done" from an agent's perspective, leave the working tree dirty
-and stop. Do not stage. Do not commit.
+Commit only work that builds and passes its tests. No attribution lines in
+commit messages.
 
 ---
 

@@ -65,7 +65,7 @@ public enum EClassicCountryCard {
     VLD(EClassicCountries.VLD, ECardShape.CIRCLE),
     IND(EClassicCountries.IND, ECardShape.SQUARE);
 
-    private static final String NO_CARD_FOR_CODE = "No card found for country code: [%d]";
+    private static final String NO_CARD_FOR_CODE = "Não existe carta para o território de código [%d]";
     private static final String NO_CARD_FOR_COUNTRY = "No card found for country: [%s]";
 
     private final EClassicCountries country;

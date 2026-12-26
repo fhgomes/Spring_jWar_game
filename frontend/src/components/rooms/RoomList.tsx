@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
 import { Castle } from 'lucide-react';
-import { Button } from '@/components/ui/Button';
 import { RoomCard } from './RoomCard';
 import { apiClient, isApiError } from '@/lib/api';
 import { useToastStore } from '@/stores/useToastStore';
@@ -11,11 +10,10 @@ import type { RoomSummary } from '@/types/api';
 
 interface Props {
   rooms: RoomSummary[];
-  onCreate(): void;
   isLoading?: boolean;
 }
 
-export function RoomList({ rooms, onCreate, isLoading }: Props) {
+export function RoomList({ rooms, isLoading }: Props) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const toast = useToastStore((s) => s.push);
@@ -31,7 +29,7 @@ export function RoomList({ rooms, onCreate, isLoading }: Props) {
     setJoiningId(room.id);
     try {
       if (room.hasPassword) {
-        const password = window.prompt(t('lobby.password_required') ?? '');
+        const password = window.prompt(t('lobby.password_required'));
         if (!password) {
           setJoiningId(null);
           return;
@@ -42,14 +40,15 @@ export function RoomList({ rooms, onCreate, isLoading }: Props) {
       }
       navigate(`/rooms/${room.id}`);
     } catch (err) {
-      if (isApiError(err)) {
-        if (err.httpStatus === 409) {
-          toast({ variant: 'warning', title: t('lobby.room_full_toast') });
-        } else if (err.httpStatus === 401) {
-          toast({ variant: 'error', title: t('lobby.password_wrong') });
-        } else {
-          toast({ variant: 'error', title: err.message });
-        }
+      // The interceptor already reported a lost connection.
+      if (isApiError(err) && err.code !== 'NETWORK_ERROR') {
+        const fallback =
+          err.code === 'ROOM_FULL'
+            ? t('lobby.room_full_toast')
+            : room.hasPassword
+              ? t('lobby.password_wrong')
+              : t('common.error');
+        toast({ variant: 'error', title: err.message || fallback });
       }
     } finally {
       setJoiningId(null);
@@ -66,12 +65,9 @@ export function RoomList({ rooms, onCreate, isLoading }: Props) {
 
   if (rooms.length === 0) {
     return (
-      <div className="grid place-items-center gap-4 py-20 text-center">
-        <Castle className="h-16 w-16 text-table-500" aria-hidden="true" />
+      <div className="grid place-items-center gap-3 py-14 text-center">
+        <Castle className="h-14 w-14 text-table-500" aria-hidden="true" />
         <p className="text-lg text-table-100">{t('lobby.empty_title')}</p>
-        <Button onClick={onCreate} size="lg">
-          {t('lobby.create_room')}
-        </Button>
       </div>
     );
   }

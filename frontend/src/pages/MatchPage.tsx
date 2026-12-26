@@ -1,294 +1,626 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useParams } from 'react-router-dom';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useNavigate, useParams } from 'react-router-dom';
 import { useMatch } from '@/hooks/useMatch';
+import { useLayoutMode } from '@/hooks/useLayoutMode';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useToastStore } from '@/stores/useToastStore';
-import { apiClient, isApiError } from '@/lib/api';
+import { apiClient, errorMessage, isApiError } from '@/lib/api';
+import { Button } from '@/components/ui/Button';
+import { BottomSheet } from '@/components/ui/BottomSheet';
 import { Spinner } from '@/components/ui/Spinner';
 import { BoardSvg } from '@/components/game/BoardSvg';
-import { TurnHud, ContinentBonusBanner } from '@/components/game/TurnHud';
-import { ActionPanel } from '@/components/game/ActionPanel';
-import { CardHandSidebar } from '@/components/game/CardHandSidebar';
-import { ObjectivePanel } from '@/components/game/ObjectivePanel';
-import { ActionFeed } from '@/components/game/ActionFeed';
-import { AttackModal } from '@/components/game/AttackModal';
-import { MoveTroopsControls } from '@/components/game/MoveTroopsControls';
+import { BoardViewport } from '@/components/game/BoardViewport';
+import { MatchHud } from '@/components/game/MatchHud';
+import { PlayerStrip } from '@/components/game/PlayerStrip';
+import { AttackPanel, DeployPanel, MovePanel } from '@/components/game/ActionPanels';
+import { ObjectiveCardsPanel } from '@/components/game/ObjectiveCardsPanel';
+import { ActionLog } from '@/components/game/ActionLog';
 import { EndGameModal } from '@/components/game/EndGameModal';
+import { TERRITORY_BY_KEY, matchCountries } from '@/components/game/map-data';
+import type { TerritoryHighlight } from '@/components/game/TerritoryNode';
 import type {
+  AttackResponse,
   AttackResultDto,
   CountrySnapshot,
-  GameActionRequest,
+  ExchangeCardsResponse,
+  GameStateSnapshot,
 } from '@/types/api';
 
-interface SelectedSrc {
-  country: CountrySnapshot;
+type PendingAction = 'deploy' | 'attack' | 'move' | 'end-phase' | 'exchange';
+
+interface AttackOutcome {
+  result: AttackResultDto;
+  /** Increases on every roll. */
+  rollId: number;
+  destroyedPlayerName: string | null;
 }
+
+const NOTICE_MS = 3500;
 
 export default function MatchPage() {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const { matchId } = useParams<{ matchId: string }>();
-  const currentUser = useAuthStore((s) => s.currentUser);
+  const viewerId = useAuthStore((s) => s.currentUser?.id);
   const toast = useToastStore((s) => s.push);
-  const queryClient = useQueryClient();
+  const layout = useLayoutMode();
 
-  const { data: snapshot, isLoading, isError, actionLog, matchFinished } = useMatch(matchId);
+  const { data: snapshot, error, isLoading, refetch, applySnapshot, refresh } = useMatch(matchId);
 
-  const [selectedSrc, setSelectedSrc] = useState<SelectedSrc | null>(null);
-  const [attackTarget, setAttackTarget] = useState<CountrySnapshot | null>(null);
-  const [attackResult, setAttackResult] = useState<AttackResultDto | null>(null);
-  const [moveTarget, setMoveTarget] = useState<CountrySnapshot | null>(null);
-  const [finalMapMode, setFinalMapMode] = useState(false);
+  /** Cell keys (see `map-data.ts`) of the selected source and target. */
+  const [sourceKey, setSourceKey] = useState<string | null>(null);
+  const [targetKey, setTargetKey] = useState<string | null>(null);
+  const [attackOutcome, setAttackOutcome] = useState<AttackOutcome | null>(null);
+  const [pending, setPending] = useState<PendingAction | null>(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [endGameDismissed, setEndGameDismissed] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const pendingRef = useRef(false);
+  const rollCounter = useRef(0);
 
-  const action = useMutation({
-    mutationFn: async (req: GameActionRequest) => {
-      const { data } = await apiClient.post(`/matches/${matchId}/actions`, req);
-      return data as AttackResultDto | undefined;
-    },
-    onError: (err) => {
-      if (isApiError(err)) {
-        if (err.code === 'NOT_YOUR_TURN') {
-          toast({ variant: 'warning', title: t('match.errors.not_your_turn') });
-        } else if (err.code === 'INVALID_ACTION') {
-          toast({ variant: 'warning', title: t('match.errors.invalid_action') });
-        } else {
-          toast({ variant: 'error', title: t('match.errors.send_failed') });
-        }
-      }
-      queryClient.invalidateQueries({ queryKey: ['match', matchId] });
-    },
-  });
+  // Short-lived hint in the dock for taps that cannot do anything.
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(null), NOTICE_MS);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
 
-  const isViewerTurn = snapshot?.currentTurnUserId === currentUser?.id;
-  const isInMatch = snapshot?.players.some((p) => p.userId === currentUser?.id) ?? false;
-  const isSpectator = !isInMatch;
+  const clearSelection = useCallback(() => {
+    setSourceKey(null);
+    setTargetKey(null);
+    setAttackOutcome(null);
+  }, []);
 
-  const ownedCountryKeys = useMemo(() => {
-    if (!snapshot || !currentUser) return [];
-    return snapshot.countries.filter((c) => c.ownerUserId === currentUser.id).map((c) => c.key);
-  }, [snapshot, currentUser]);
+  // ---------------------------------------------------------------- derived state
 
-  const handleTerritoryClick = (country: CountrySnapshot) => {
-    if (!snapshot || !isViewerTurn || finalMapMode) return;
+  const cellCountries = useMemo(
+    () => matchCountries<CountrySnapshot>(snapshot?.countries ?? []),
+    [snapshot?.countries],
+  );
+  const playerById = useMemo(
+    () => new Map((snapshot?.players ?? []).map((p) => [p.userId, p])),
+    [snapshot?.players],
+  );
 
-    if (snapshot.currentPhase === 'ADD') {
-      // Quick +1 deploy on own territories
-      if (country.ownerUserId !== currentUser?.id) return;
-      action.mutate({ type: 'DEPLOY', country: country.code, count: 1 });
-      return;
+  const me = viewerId ? playerById.get(viewerId) : undefined;
+  const isPlayer = !!me;
+  const finished = snapshot?.status === 'FINISHED';
+  const phase = snapshot?.currentPhase;
+  const isMyTurn =
+    !!snapshot && !finished && isPlayer && !me.eliminated && snapshot.currentTurnUserId === viewerId;
+  const troopsToDeploy = snapshot?.troopsToDeploy ?? 0;
+  const mustExchange = isMyTurn && !!snapshot?.mustExchange;
+
+  const source = sourceKey ? cellCountries.get(sourceKey) : undefined;
+  const target = targetKey ? cellCountries.get(targetKey) : undefined;
+
+  /** Cells the selected source can act on: enemy neighbours (ATTACK) or own neighbours (MOVE). */
+  const validTargets = useMemo(() => {
+    const keys = new Set<string>();
+    if (!isMyTurn || !source || source.troops < 2 || source.ownerUserId !== viewerId) return keys;
+    if (phase !== 'ATTACK' && phase !== 'MOVE') return keys;
+    for (const [cellKey, country] of cellCountries) {
+      if (country === source || !source.neighbors.includes(country.code)) continue;
+      const mine = country.ownerUserId === viewerId;
+      if (phase === 'ATTACK' ? !mine : mine) keys.add(cellKey);
     }
+    return keys;
+  }, [isMyTurn, source, phase, cellCountries, viewerId]);
 
-    if (snapshot.currentPhase === 'ATTACK') {
-      if (!selectedSrc) {
-        if (country.ownerUserId === currentUser?.id && country.troops > 1) {
-          setSelectedSrc({ country });
-        }
-        return;
+  /** Cells where a tap does something right now. */
+  const interactiveCells = useMemo(() => {
+    const keys = new Set<string>(validTargets);
+    if (!isMyTurn || pending) return keys;
+    for (const [cellKey, country] of cellCountries) {
+      if (country.ownerUserId !== viewerId) continue;
+      if (phase === 'ADD' ? troopsToDeploy > 0 && !mustExchange : country.troops >= 2) {
+        keys.add(cellKey);
       }
-      // Already have a source — clicking an enemy = attack target
-      if (country.ownerUserId !== currentUser?.id) {
-        setAttackTarget(country);
-        setAttackResult(null);
-      } else if (country.code !== selectedSrc.country.code) {
-        // Re-select source
-        setSelectedSrc({ country });
-      } else {
-        setSelectedSrc(null);
-      }
-      return;
     }
+    return keys;
+  }, [validTargets, isMyTurn, pending, cellCountries, viewerId, phase, troopsToDeploy, mustExchange]);
 
-    if (snapshot.currentPhase === 'MOVE') {
-      if (!selectedSrc) {
-        if (country.ownerUserId === currentUser?.id && country.troops > 1) {
-          setSelectedSrc({ country });
-        }
-        return;
+  const highlights = useMemo(() => {
+    const map = new Map<string, TerritoryHighlight>();
+    if (!isMyTurn || !sourceKey || !source) return map;
+    const targetKind: TerritoryHighlight = phase === 'ATTACK' ? 'attack-target' : 'move-target';
+    for (const cellKey of cellCountries.keys()) {
+      if (cellKey === sourceKey) map.set(cellKey, 'selected');
+      else if (validTargets.has(cellKey)) map.set(cellKey, targetKind);
+      else if (phase !== 'ADD') map.set(cellKey, 'dimmed');
+    }
+    return map;
+  }, [isMyTurn, sourceKey, source, phase, cellCountries, validTargets]);
+
+  const ownedCountryKeys = useMemo(
+    () =>
+      new Set(
+        (snapshot?.countries ?? []).filter((c) => c.ownerUserId === viewerId).map((c) => c.key),
+      ),
+    [snapshot?.countries, viewerId],
+  );
+
+  /** Where the board opens: the middle of the viewer's territories. */
+  const initialFocus = useMemo(() => {
+    const cells = [...cellCountries.entries()]
+      .filter(([, c]) => c.ownerUserId === viewerId)
+      .map(([cellKey]) => TERRITORY_BY_KEY[cellKey].centroid);
+    if (cells.length === 0) return null;
+    return {
+      x: cells.reduce((sum, p) => sum + p.x, 0) / cells.length,
+      y: cells.reduce((sum, p) => sum + p.y, 0) / cells.length,
+    };
+  }, [cellCountries, viewerId]);
+
+  // ---------------------------------------------------------------- reactions to the snapshot
+
+  // A new phase or a new turn voids whatever was selected.
+  const turnKey = snapshot ? `${snapshot.currentTurnUserId}|${snapshot.currentPhase}|${snapshot.status}` : '';
+  useEffect(() => {
+    clearSelection();
+  }, [turnKey, clearSelection]);
+
+  // Five cards in hand: open the cards with the explanation, once per occurrence.
+  useEffect(() => {
+    if (mustExchange) setDrawerOpen(true);
+  }, [mustExchange]);
+
+  // A short buzz when the turn comes back to the viewer (phones).
+  const wasMyTurn = useRef(false);
+  useEffect(() => {
+    if (isMyTurn && !wasMyTurn.current && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(60);
+    }
+    wasMyTurn.current = isMyTurn;
+  }, [isMyTurn]);
+
+  // ---------------------------------------------------------------- actions
+
+  /** Runs one action at a time; a refused action shows the server's message. */
+  const run = async <T,>(kind: PendingAction, action: () => Promise<T>): Promise<T | null> => {
+    if (pendingRef.current) return null;
+    pendingRef.current = true;
+    setPending(kind);
+    try {
+      return await action();
+    } catch (err) {
+      // Lost connection: the interceptor already said so. 410: the refetch shows the lost-match screen.
+      const silent = isApiError(err) && (err.code === 'NETWORK_ERROR' || err.httpStatus === 410);
+      if (!silent) {
+        toast({ variant: 'warning', title: errorMessage(err, t('match.errors.send_failed')) });
       }
-      if (country.ownerUserId === currentUser?.id && country.code !== selectedSrc.country.code) {
-        setMoveTarget(country);
-      } else {
-        setSelectedSrc(null);
-      }
-      return;
+      refresh();
+      return null;
+    } finally {
+      pendingRef.current = false;
+      setPending(null);
     }
   };
 
-  const handleAttack = async (dice: number) => {
-    if (!selectedSrc || !attackTarget) return;
-    const res = await action.mutateAsync({
-      type: 'ATTACK',
-      source: selectedSrc.country.code,
-      target: attackTarget.code,
-      attackerDice: dice,
-    });
-    if (res) setAttackResult(res);
+  const post = async <T,>(path: string, body?: unknown): Promise<T> => {
+    const { data } = await apiClient.post<T>(`/matches/${matchId}/${path}`, body);
+    return data;
   };
 
-  const handleAttackClose = () => {
-    setAttackTarget(null);
-    setAttackResult(null);
-    setSelectedSrc(null);
-  };
-
-  const handleMoveConfirm = async (count: number) => {
-    if (!selectedSrc || !moveTarget) return;
-    await action.mutateAsync({
-      type: 'MOVE',
-      source: selectedSrc.country.code,
-      target: moveTarget.code,
-      count,
-    });
-    setMoveTarget(null);
-    setSelectedSrc(null);
-  };
-
-  const handleEndPhase = () => {
-    if (!snapshot) return;
-    action.mutate({
-      type: snapshot.currentPhase === 'MOVE' ? 'END_TURN' : 'END_PHASE',
-    });
-  };
-
-  const handleExchange = async (cardIds: string[]) => {
-    await action.mutateAsync({ type: 'EXCHANGE_CARDS', cardIds });
-  };
-
-  if (isLoading) {
-    return (
-      <div className="grid place-items-center py-20">
-        <Spinner size="lg" />
-      </div>
+  const deploy = async (qty: number) => {
+    if (!source) return;
+    const next = await run('deploy', () =>
+      post<GameStateSnapshot>('add-troops', { countryCode: source.code, qty }),
     );
-  }
+    if (!next) return;
+    applySnapshot(next);
+    if ((next.troopsToDeploy ?? 0) <= 0) clearSelection();
+  };
 
-  if (isError || !snapshot) {
-    return (
-      <div className="grid place-items-center py-20 text-table-100">
-        <p>{t('common.error')}</p>
-      </div>
+  const attack = async () => {
+    if (!source || !target) return;
+    const defenderName = target.ownerUserId
+      ? (playerById.get(target.ownerUserId)?.displayName ?? null)
+      : null;
+    const response = await run('attack', () =>
+      post<AttackResponse>('attack', {
+        srcCountryCode: source.code,
+        tgtCountryCode: target.code,
+      }),
     );
-  }
+    if (!response) return;
+    applySnapshot(response.state);
+    rollCounter.current += 1;
+    setAttackOutcome({
+      result: response.result,
+      rollId: rollCounter.current,
+      destroyedPlayerName: response.result.playerDestroyed ? defenderName : null,
+    });
+  };
 
-  // TODO: backend should include adjacency (or `validAttackTargets` / `validMoveTargets`)
-  // on the snapshot or on the selected source. For now we permissively highlight
-  // every non-owned (attack) or owned (move) territory. See spec 010 FR-011.
-  const attackTargets =
-    snapshot.currentPhase === 'ATTACK' && selectedSrc
-      ? snapshot.countries
-          .filter((c) => c.ownerUserId !== currentUser?.id)
-          .map((c) => c.code)
-      : [];
+  const move = async (qty: number) => {
+    if (!source || !target) return;
+    const next = await run('move', () =>
+      post<GameStateSnapshot>('move-troops', {
+        srcCountryCode: source.code,
+        tgtCountryCode: target.code,
+        qty,
+      }),
+    );
+    if (!next) return;
+    applySnapshot(next);
+    clearSelection();
+  };
 
-  const moveTargets =
-    snapshot.currentPhase === 'MOVE' && selectedSrc
-      ? snapshot.countries
-          .filter((c) => c.ownerUserId === currentUser?.id && c.code !== selectedSrc.country.code)
-          .map((c) => c.code)
-      : [];
+  const endPhase = async () => {
+    const next = await run('end-phase', () => post<GameStateSnapshot>('end-phase'));
+    if (!next) return;
+    applySnapshot(next);
+    clearSelection();
+  };
 
-  const sourceName = selectedSrc
-    ? t(`countries.${selectedSrc.country.key}`) ?? selectedSrc.country.name
-    : '';
-  const attackTargetName = attackTarget
-    ? t(`countries.${attackTarget.key}`) ?? attackTarget.name
-    : '';
-  const moveTargetName = moveTarget
-    ? t(`countries.${moveTarget.key}`) ?? moveTarget.name
-    : '';
+  const exchange = async (cardCodes: number[]) => {
+    const response = await run('exchange', () =>
+      post<ExchangeCardsResponse>('exchange-cards', { cardCodes }),
+    );
+    if (!response) return;
+    applySnapshot(response.state);
+    toast({
+      variant: 'success',
+      title: t('match.exchange_done', { count: response.troopsAwarded }),
+    });
+    setDrawerOpen(false);
+  };
 
-  return (
-    <div className="flex h-[calc(100vh-3.5rem)] flex-col bg-table-900">
-      <TurnHud
-        snapshot={snapshot}
-        currentUserId={currentUser?.id}
-        onEndPhase={handleEndPhase}
-        endingPhase={action.isPending}
+  const closeAttack = () => {
+    setTargetKey(null);
+    setAttackOutcome(null);
+    // Keep the source selected while it can still attack someone else.
+    if (!source || source.troops < 2) setSourceKey(null);
+  };
+
+  const onTerritoryTap = (cellKey: string) => {
+    if (!snapshot || !isMyTurn || pendingRef.current) return;
+    const country = cellCountries.get(cellKey);
+    if (!country) return;
+    const mine = country.ownerUserId === viewerId;
+
+    if (phase === 'ADD') {
+      if (mustExchange) {
+        setDrawerOpen(true);
+      } else if (!mine) {
+        setNotice(t('match.notice.deploy_own_only'));
+      } else if (troopsToDeploy <= 0) {
+        setNotice(t('match.notice.no_troops_left'));
+      } else {
+        setSourceKey(cellKey);
+      }
+      return;
+    }
+
+    // ATTACK and MOVE: source first, then one of its highlighted neighbours.
+    if (source && validTargets.has(cellKey)) {
+      setTargetKey(cellKey);
+      setAttackOutcome(null);
+      return;
+    }
+    if (mine) {
+      if (cellKey === sourceKey) {
+        clearSelection();
+      } else if (country.troops < 2) {
+        setNotice(
+          t(phase === 'ATTACK' ? 'match.notice.attack_needs_two' : 'match.notice.move_needs_two'),
+        );
+      } else {
+        setSourceKey(cellKey);
+        setTargetKey(null);
+        setAttackOutcome(null);
+      }
+      return;
+    }
+    setNotice(
+      t(
+        !source
+          ? 'match.notice.pick_own_first'
+          : phase === 'ATTACK'
+            ? 'match.notice.not_a_neighbor'
+            : 'match.notice.move_own_only',
+        { country: source?.name },
+      ),
+    );
+  };
+
+  // ---------------------------------------------------------------- screens without a board
+
+  const goToLobby = () => navigate('/lobby');
+
+  if (isApiError(error) && error.httpStatus === 410) {
+    return (
+      <FullScreenMessage
+        testId="match-lost"
+        message={t('match.lost')}
+        action={<Button size="lg" onClick={goToLobby}>{t('match.back_to_lobby')}</Button>}
       />
-      <ContinentBonusBanner snapshot={snapshot} />
+    );
+  }
 
-      <div className="flex flex-1 overflow-hidden">
-        <section className="flex flex-1 flex-col">
-          <div className="flex-1 overflow-hidden">
-            <BoardSvg
-              countries={snapshot.countries}
-              players={snapshot.players}
-              selectedCountry={selectedSrc?.country.code ?? null}
-              attackTargets={attackTargets}
-              moveTargets={moveTargets}
-              disabled={!isViewerTurn || isSpectator || finalMapMode}
-              onTerritoryClick={handleTerritoryClick}
-            />
-          </div>
-
-          <div className="space-y-2 p-2">
-            {isViewerTurn && !finalMapMode && (
-              <ActionPanel phase={snapshot.currentPhase} />
+  if (!snapshot) {
+    if (isLoading || !error) {
+      return (
+        <div className="match-screen grid place-items-center bg-table-900">
+          <Spinner size="lg" />
+        </div>
+      );
+    }
+    const gone = isApiError(error) && (error.httpStatus === 404 || error.httpStatus === 403);
+    return (
+      <FullScreenMessage
+        testId="match-error"
+        message={gone ? t('match.not_found') : t('match.load_error')}
+        action={
+          <div className="flex flex-wrap justify-center gap-2">
+            {!gone && (
+              <Button size="lg" variant="secondary" onClick={() => void refetch()}>
+                {t('common.retry')}
+              </Button>
             )}
-            <ObjectivePanel objectiveText={snapshot.myObjective} isSpectator={isSpectator} />
-            <ActionFeed entries={actionLog} />
+            <Button size="lg" onClick={goToLobby}>
+              {t('match.back_to_lobby')}
+            </Button>
           </div>
-        </section>
-
-        {!isSpectator && (
-          <aside className="hidden w-80 shrink-0 md:block">
-            <CardHandSidebar
-              cards={snapshot.myCards ?? []}
-              ownedCountryKeys={ownedCountryKeys}
-              exchangeRoundAward={
-                snapshot.exchangeRound != null
-                  ? Math.max(4, 4 + 2 * snapshot.exchangeRound)
-                  : 4
-              }
-              onExchange={handleExchange}
-              loading={action.isPending}
-              countries={snapshot.countries}
-            />
-          </aside>
-        )}
-      </div>
-
-      {/* Attack modal: opens when an enemy target is picked */}
-      {attackTarget && selectedSrc && (
-        <AttackModal
-          open={!!attackTarget}
-          onClose={handleAttackClose}
-          onAttack={handleAttack}
-          sourceTroops={selectedSrc.country.troops}
-          sourceName={sourceName}
-          targetName={attackTargetName}
-          result={attackResult}
-          loading={action.isPending}
-        />
-      )}
-
-      {/* Move modal */}
-      {moveTarget && selectedSrc && (
-        <MoveTroopsControls
-          open={!!moveTarget}
-          onClose={() => setMoveTarget(null)}
-          onConfirm={handleMoveConfirm}
-          sourceName={sourceName}
-          targetName={moveTargetName}
-          minMove={1}
-          maxMove={selectedSrc.country.troops - 1}
-          loading={action.isPending}
-        />
-      )}
-
-      <EndGameModal
-        open={!!matchFinished && !finalMapMode}
-        payload={matchFinished}
-        onViewFinalMap={() => setFinalMapMode(true)}
+        }
       />
+    );
+  }
 
-      {finalMapMode && (
-        <div className="pointer-events-none absolute left-1/2 top-20 -translate-x-1/2 rounded-full bg-army-yellow px-4 py-1 text-sm font-semibold text-table-900 shadow-strong">
-          {t('match.match_ended')}
+  // ---------------------------------------------------------------- board screen
+
+  const currentPlayer = playerById.get(snapshot.currentTurnUserId);
+  const currentName = currentPlayer?.displayName ?? '…';
+  const sourceColor = source?.ownerUserId ? playerById.get(source.ownerUserId)?.color : null;
+  const targetColor = target?.ownerUserId ? playerById.get(target.ownerUserId)?.color : null;
+
+  const endPhaseBlockedReason = !isMyTurn
+    ? t('match.blocked.not_your_turn')
+    : mustExchange
+      ? t('match.blocked.must_exchange')
+      : phase === 'ADD' && troopsToDeploy > 0
+        ? t('match.blocked.troops_remaining', { count: troopsToDeploy })
+        : null;
+
+  const canAttackAgain =
+    isMyTurn &&
+    phase === 'ATTACK' &&
+    !!source &&
+    !!target &&
+    source.ownerUserId === viewerId &&
+    source.troops >= 2 &&
+    target.ownerUserId !== viewerId;
+
+  /** Text of the dock when no panel is open. */
+  const hint = ((): string => {
+    if (finished) {
+      return t('match.hint.finished', { name: snapshot.winnerDisplayName ?? '—' });
+    }
+    if (!isPlayer) return t('match.hint.spectator', { name: currentName });
+    if (me.eliminated) return t('match.hint.eliminated');
+    if (!isMyTurn) return t('match.hint.waiting', { name: currentName });
+    if (mustExchange) return t('match.blocked.must_exchange');
+    if (phase === 'ADD') {
+      if (troopsToDeploy > 0) return t('match.hint.add', { count: troopsToDeploy });
+      return snapshot.round <= 1 ? t('match.hint.add_done_first_round') : t('match.hint.add_done');
+    }
+    if (phase === 'ATTACK') {
+      if (!source) return t('match.hint.attack');
+      return validTargets.size > 0
+        ? t('match.hint.attack_pick_target', { country: source.name })
+        : t('match.hint.attack_no_targets', { country: source.name });
+    }
+    if (!source) return t('match.hint.move');
+    return validTargets.size > 0
+      ? t('match.hint.move_pick_target', { country: source.name })
+      : t('match.hint.move_no_targets', { country: source.name });
+  })();
+
+  const panel = !isMyTurn ? null : phase === 'ADD' && source && !mustExchange && troopsToDeploy > 0 ? (
+    <DeployPanel
+      country={source}
+      color={sourceColor}
+      available={troopsToDeploy}
+      pending={pending === 'deploy'}
+      onConfirm={(qty) => void deploy(qty)}
+      onCancel={clearSelection}
+    />
+  ) : phase === 'ATTACK' && source && target ? (
+    <AttackPanel
+      source={source}
+      target={target}
+      sourceColor={sourceColor}
+      targetColor={targetColor}
+      result={attackOutcome?.result ?? null}
+      rollId={attackOutcome?.rollId ?? 0}
+      canAttack={canAttackAgain}
+      destroyedPlayerName={attackOutcome?.destroyedPlayerName ?? null}
+      pending={pending === 'attack'}
+      onAttack={() => void attack()}
+      onClose={closeAttack}
+    />
+  ) : phase === 'MOVE' && source && target ? (
+    <MovePanel
+      source={source}
+      target={target}
+      color={sourceColor}
+      pending={pending === 'move'}
+      onConfirm={(qty) => void move(qty)}
+      onCancel={() => setTargetKey(null)}
+    />
+  ) : null;
+
+  const dock = (
+    <div
+      data-testid="dock"
+      className="shrink-0 border-t border-table-700 bg-table-950 px-3 py-2"
+    >
+      {panel ?? (
+        <div className="flex min-h-[2.75rem] items-center justify-between gap-2">
+          <p
+            data-testid="dock-hint"
+            aria-live="polite"
+            className={
+              notice
+                ? 'text-sm font-medium text-army-yellow'
+                : isMyTurn
+                  ? 'text-sm text-army-white'
+                  : 'text-sm text-table-200'
+            }
+          >
+            {notice ?? hint}
+          </p>
+          {mustExchange && (
+            <Button className="shrink-0" onClick={() => setDrawerOpen(true)} data-testid="dock-exchange">
+              {t('match.open_cards')}
+            </Button>
+          )}
+          {isMyTurn && source && !mustExchange && (
+            <Button
+              variant="secondary"
+              className="shrink-0"
+              data-testid="selection-clear"
+              onClick={clearSelection}
+            >
+              {t('common.cancel')}
+            </Button>
+          )}
+          {finished && (
+            <div className="flex shrink-0 gap-2">
+              {endGameDismissed && (
+                <Button variant="secondary" onClick={() => setEndGameDismissed(false)}>
+                  {t('match.view_result')}
+                </Button>
+              )}
+              <Button onClick={goToLobby}>{t('match.back_to_lobby')}</Button>
+            </div>
+          )}
         </div>
       )}
     </div>
   );
+
+  const objectiveCards = isPlayer ? (
+    <ObjectiveCardsPanel
+      objective={snapshot.myObjective}
+      cards={snapshot.myCards ?? []}
+      ownedCountryKeys={ownedCountryKeys}
+      mustExchange={mustExchange}
+      canExchange={!!snapshot.canExchange}
+      exchangePrize={snapshot.exchangePrize}
+      exchangeAllowedNow={isMyTurn && phase === 'ADD'}
+      pending={pending === 'exchange'}
+      onExchange={(codes) => void exchange(codes)}
+    />
+  ) : null;
+
+  const players = (orientation: 'row' | 'column') => (
+    <PlayerStrip
+      players={snapshot.players}
+      currentTurnUserId={snapshot.currentTurnUserId}
+      viewerId={viewerId}
+      orientation={orientation}
+    />
+  );
+
+  return (
+    <div className="match-screen flex flex-col bg-table-900 text-army-white" data-layout={layout}>
+      <MatchHud
+        snapshot={snapshot}
+        currentPlayer={currentPlayer}
+        isPlayer={isPlayer}
+        isMyTurn={isMyTurn}
+        compact={layout === 'portrait'}
+        endPhaseBlockedReason={endPhaseBlockedReason}
+        endingPhase={pending === 'end-phase'}
+        busy={pending !== null}
+        onEndPhase={() => void endPhase()}
+        onBack={goToLobby}
+        onOpenDrawer={layout === 'desktop' ? undefined : () => setDrawerOpen(true)}
+        drawerAlert={mustExchange}
+      />
+      {layout !== 'short' && players('row')}
+
+      <div className="flex min-h-0 flex-1">
+        <div className="flex min-w-0 flex-1 flex-col">
+          {/* Remounted per layout so the default zoom follows the new shape of the screen. */}
+          <BoardViewport key={layout} initialFocus={initialFocus}>
+            <BoardSvg
+              cellCountries={cellCountries}
+              continents={snapshot.continents}
+              players={snapshot.players}
+              viewerId={viewerId}
+              highlights={highlights}
+              interactiveCells={interactiveCells}
+              onTerritoryTap={onTerritoryTap}
+            />
+          </BoardViewport>
+          {layout !== 'short' && dock}
+          {layout === 'portrait' && <ActionLog entries={snapshot.log ?? []} variant="collapsible" />}
+        </div>
+
+        {layout === 'short' && (
+          <aside className="flex w-64 shrink-0 flex-col overflow-y-auto border-l border-table-700 bg-table-900">
+            {dock}
+            {players('column')}
+            <ActionLog entries={snapshot.log ?? []} variant="full" />
+          </aside>
+        )}
+        {layout === 'desktop' && (
+          <aside className="flex w-80 shrink-0 flex-col border-l border-table-700 bg-table-800">
+            <div className="max-h-[60%] shrink-0 overflow-y-auto border-b border-table-700">
+              {objectiveCards ?? (
+                <p className="p-4 text-sm text-table-200">{t('match.spectator_mode')}</p>
+              )}
+            </div>
+            <ActionLog entries={snapshot.log ?? []} variant="full" />
+          </aside>
+        )}
+      </div>
+
+      {layout !== 'desktop' && (
+        <BottomSheet
+          open={drawerOpen && isPlayer}
+          onClose={() => setDrawerOpen(false)}
+          title={t('match.drawer_title')}
+          testId="drawer"
+        >
+          {objectiveCards}
+        </BottomSheet>
+      )}
+
+      <EndGameModal
+        open={finished && !endGameDismissed}
+        winnerName={snapshot.winnerDisplayName}
+        winnerObjective={snapshot.winnerObjective}
+        viewerWon={!!viewerId && snapshot.winnerUserId === viewerId}
+        onViewFinalMap={() => setEndGameDismissed(true)}
+        onBackToLobby={goToLobby}
+      />
+    </div>
+  );
 }
 
+function FullScreenMessage({
+  testId,
+  message,
+  action,
+}: {
+  testId: string;
+  message: string;
+  action: ReactNode;
+}) {
+  return (
+    <div
+      data-testid={testId}
+      className="match-screen grid place-items-center bg-table-900 p-6 text-center"
+    >
+      <div className="max-w-sm space-y-5">
+        <p className="text-lg text-army-white">{message}</p>
+        {action}
+      </div>
+    </div>
+  );
+}

@@ -1,52 +1,22 @@
-import { Client, type IMessage, type StompSubscription } from '@stomp/stompjs';
-
-export interface StompClientOptions {
-  /**
-   * Returns the current Firebase ID token. Called on every (re)connect attempt
-   * so that an expired token isn't replayed.
-   */
-  getToken: () => Promise<string | null>;
-  /**
-   * Base WS URL — defaults to `/ws` (proxied to backend by Vite in dev).
-   */
-  wsUrl?: string;
-  onConnect?: () => void;
-  onDisconnect?: () => void;
-  onError?: (err: unknown) => void;
-}
+import { Client } from '@stomp/stompjs';
+import { wsUrl } from '@/lib/env';
+import { useAuthStore } from '@/stores/useAuthStore';
 
 /**
- * Builds a configured STOMP client.
- *
- * Usage:
- *   const client = createStompClient({ getToken: () => auth.getIdToken() });
- *   client.activate();
- *   const sub = client.subscribe('/topic/lobby', (msg) => ...);
- *   client.deactivate();
+ * Builds a STOMP client for `${BASE}ws`. The session token is read from the
+ * auth store on every (re)connect, so an expired token is never replayed and
+ * guest and Firebase sessions share the same path.
  */
-export function createStompClient(opts: StompClientOptions): Client {
-  const wsUrl = opts.wsUrl ?? `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
-
+export function createStompClient(): Client {
   const client = new Client({
-    brokerURL: wsUrl,
-    reconnectDelay: 3000,
+    brokerURL: wsUrl(),
+    reconnectDelay: 5000,
     heartbeatIncoming: 10_000,
     heartbeatOutgoing: 10_000,
     beforeConnect: async () => {
-      const token = await opts.getToken();
-      if (token) {
-        client.connectHeaders = { Authorization: `Bearer ${token}` };
-      } else {
-        client.connectHeaders = {};
-      }
+      const token = await useAuthStore.getState().getIdToken();
+      client.connectHeaders = token ? { Authorization: `Bearer ${token}` } : {};
     },
-    onConnect: () => opts.onConnect?.(),
-    onDisconnect: () => opts.onDisconnect?.(),
-    onStompError: (frame) => opts.onError?.(frame),
-    onWebSocketError: (event) => opts.onError?.(event),
   });
-
   return client;
 }
-
-export type { IMessage, StompSubscription };

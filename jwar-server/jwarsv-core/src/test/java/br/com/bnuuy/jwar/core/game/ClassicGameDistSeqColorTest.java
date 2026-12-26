@@ -1,6 +1,7 @@
 package br.com.bnuuy.jwar.core.game;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import br.com.bnuuy.jwar.core.game.domain.ClassicGamePlayer;
@@ -99,6 +100,29 @@ class ClassicGameDistSeqColorTest {
 		classicGameDist.distributeColors(players);
 
 		assertAll(
+			() -> assertTrue(allUniqueColor(players))
+		);
+	}
+
+	@Test
+	@DisplayName("Should keep the colour a player already chose and only draw for the others")
+	void distributeColorsKeepsChosenColours() {
+		p1.setColor(EGameColors.RED);
+		p2.setColor(EGameColors.BLUE);
+		p3.setColor(EGameColors.GREEN);
+		p4.setColor(EGameColors.YELLOW);
+		p5.setColor(EGameColors.PURPLE);
+		List<ClassicGamePlayer> players = List.of(p1, p2, p3, p4, p5, p6);
+
+		classicGameDist.distributeColors(players);
+
+		assertAll(
+			() -> assertEquals(EGameColors.RED, p1.getColor()),
+			() -> assertEquals(EGameColors.BLUE, p2.getColor()),
+			() -> assertEquals(EGameColors.GREEN, p3.getColor()),
+			() -> assertEquals(EGameColors.YELLOW, p4.getColor()),
+			() -> assertEquals(EGameColors.PURPLE, p5.getColor()),
+			() -> assertEquals(EGameColors.GRAY, p6.getColor()),
 			() -> assertTrue(allUniqueColor(players))
 		);
 	}

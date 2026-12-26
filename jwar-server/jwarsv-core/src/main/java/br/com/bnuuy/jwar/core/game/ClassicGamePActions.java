@@ -5,9 +5,13 @@ import static br.com.bnuuy.jwar.core.game.utils.ClassicGameValidator.countryCanB
 import static br.com.bnuuy.jwar.core.game.utils.ClassicGameValidator.countryHasAttackTroops;
 import static br.com.bnuuy.jwar.core.game.utils.ClassicGameValidator.isAddPhase;
 import static br.com.bnuuy.jwar.core.game.utils.ClassicGameValidator.isAttackPhase;
+import static br.com.bnuuy.jwar.core.game.utils.ClassicGameValidator.isContinentOwner;
 import static br.com.bnuuy.jwar.core.game.utils.ClassicGameValidator.isCountryOwner;
+import static br.com.bnuuy.jwar.core.game.utils.ClassicGameValidator.isMatchInProgress;
 import static br.com.bnuuy.jwar.core.game.utils.ClassicGameValidator.isMovePhase;
 import static br.com.bnuuy.jwar.core.game.utils.ClassicGameValidator.isMyTurn;
+import static br.com.bnuuy.jwar.core.game.utils.ClassicGameValidator.isNotFirstRound;
+import static br.com.bnuuy.jwar.core.game.utils.ClassicGameValidator.isPositiveQuantity;
 import static br.com.bnuuy.jwar.core.game.utils.ClassicGameValidator.playerHasAvailableTroopsToAdd;
 import static java.lang.String.format;
 
@@ -31,15 +35,22 @@ public class ClassicGamePActions {
 		this.classicGame = classicGame;
 	}
 
-	public void attack(int srcPlayer, int srcCountryId, int tgtCountryId) {
-		isMyTurn(srcPlayer, classicGame.getCurrentPlayer());
+	/**
+	 * Attacks a bordering enemy territory with as many dice as the source allows.
+	 *
+	 * @return the outcome, dice included
+	 * @throws GameRulesException if validation fails
+	 */
+	public AttackResultVO attack(int srcPlayer, int srcCountryId, int tgtCountryId) {
+		isMyTurnInProgress(srcPlayer);
+		isNotFirstRound(classicGame.isFirstRound());
 		isAttackPhase(classicGame.getTurnPhase());
 
-		ClassicGameCountry srcCountry = classicGame.getCountry(srcCountryId);
+		ClassicGameCountry srcCountry = classicGame.requireCountry(srcCountryId);
 		isCountryOwner(srcPlayer, srcCountry);
 		countryHasAttackTroops(srcCountry);
 
-		ClassicGameCountry tgtCountry = classicGame.getCountry(tgtCountryId);
+		ClassicGameCountry tgtCountry = classicGame.requireCountry(tgtCountryId);
 		countryCanBeTarget(srcCountry, tgtCountry);
 
 		AttackResultVO attackRes = classicGame.attack(srcCountry, tgtCountry);
@@ -47,28 +58,38 @@ public class ClassicGamePActions {
 		log.info("Attack rolled: "+ Arrays.toString(attackRes.getAttackers()));
 		log.info("Defense rolled: "+ Arrays.toString(attackRes.getDefense()));
 
+		return attackRes;
 	}
 
 	public void endCurrentTurnAttackPhase(int srcPlayer) {
-		isMyTurn(srcPlayer, classicGame.getCurrentPlayer());
+		isMyTurnInProgress(srcPlayer);
+		isAttackPhase(classicGame.getTurnPhase());
 		classicGame.endTurnAttackPhase();
 	}
 
+	/**
+	 * Closes the ADD phase. Every received army must be on the board first, and a hand of
+	 * 5 cards must be exchanged before (Manual §4 and §10.2).
+	 */
 	public void endCurrentTurnAddPhase(int srcPlayer) {
-		isMyTurn(srcPlayer, classicGame.getCurrentPlayer());
+		isMyTurnInProgress(srcPlayer);
+		isAddPhase(classicGame.getTurnPhase());
+
+		if (classicGame.mustExchangeCards(srcPlayer)) {
+			throw new GameRulesException("Com 5 cartas na mão é obrigatório trocar 3 delas antes de continuar");
+		}
+		int troopsToDeploy = classicGame.getTroopsToDeploy(srcPlayer);
+		if (troopsToDeploy > 0) {
+			throw new GameRulesException(format("Ainda há %d exército(s) para colocar no tabuleiro", troopsToDeploy));
+		}
+
 		classicGame.endTurnAddPhase();
 	}
 
 	public void endCurrentTurnMovePhase(int srcPlayer) {
-		isMyTurn(srcPlayer, classicGame.getCurrentPlayer());
+		isMyTurnInProgress(srcPlayer);
+		isMovePhase(classicGame.getTurnPhase());
 		classicGame.endTurnMovePhase();
-	}
-
-	public void endCurrentTurn(int srcPlayer) {
-		isMyTurn(srcPlayer, classicGame.getCurrentPlayer());
-
-		//check if win (some conditions are valid on end of turn
-		classicGame.turnToNextPlayer();
 	}
 
 	/**
@@ -83,7 +104,8 @@ public class ClassicGamePActions {
 	 * @throws GameRulesException if validation fails
 	 */
 	public void moveTroops(int srcPlayer, int srcCountryId, int tgtCountryId, int qtdTroops) {
-		isMyTurn(srcPlayer, classicGame.getCurrentPlayer());
+		isMyTurnInProgress(srcPlayer);
+		isNotFirstRound(classicGame.isFirstRound());
 		isMovePhase(classicGame.getTurnPhase());
 
 		if (qtdTroops < 1) {
@@ -93,8 +115,8 @@ public class ClassicGamePActions {
 			throw new GameRulesException("Origem e destino do movimento devem ser diferentes");
 		}
 
-		ClassicGameCountry srcCountry = classicGame.getCountry(srcCountryId);
-		ClassicGameCountry tgtCountry = classicGame.getCountry(tgtCountryId);
+		ClassicGameCountry srcCountry = classicGame.requireCountry(srcCountryId);
+		ClassicGameCountry tgtCountry = classicGame.requireCountry(tgtCountryId);
 		isCountryOwner(srcPlayer, srcCountry);
 		isCountryOwner(srcPlayer, tgtCountry);
 
@@ -119,10 +141,50 @@ public class ClassicGamePActions {
 			srcPlayer, qtdTroops, srcCountryId, tgtCountryId));
 	}
 
-	public void addTroops(int srcPlayer, int qtdTroops, int tgtCountry) {
-		isMyTurn(srcPlayer, classicGame.getCurrentPlayer());
+	/**
+	 * Places troops on an own territory during the ADD phase. When the territory belongs
+	 * to a continent the player owns entirely, the bonus of that continent is spent first
+	 * (those armies may only go there, Manual §4.2) and the rest comes from the armies
+	 * that may go anywhere.
+	 *
+	 * @throws GameRulesException if validation fails
+	 */
+	public void placeTroops(int srcPlayer, int qtdTroops, int tgtCountry) {
+		isMyTurnInProgress(srcPlayer);
+		isAddPhase(classicGame.getTurnPhase());
+		isPositiveQuantity(qtdTroops);
 
-		ClassicGameCountry country = classicGame.getCountry(tgtCountry);
+		ClassicGameCountry country = classicGame.requireCountry(tgtCountry);
+		isCountryOwner(srcPlayer, country);
+
+		ClassicGamePlayer player = classicGame.getPlayer(srcPlayer);
+		ClassicGameContinent continent = country.getContinent();
+		int continentPool = continent.getGamePlayerOwner() == srcPlayer ? continent.getAvailableTroopsCount() : 0;
+		int fromContinent = Math.min(qtdTroops, continentPool);
+		int fromPlayer = qtdTroops - fromContinent;
+
+		if (player.getAvailableTroops() < fromPlayer) {
+			int boundElsewhere =
+				classicGame.getTroopsToDeploy(srcPlayer) - player.getAvailableTroops() - continentPool;
+			if (boundElsewhere > 0) {
+				throw new GameRulesException(format(
+					"Não é possível adicionar tropas: %d exército(s) restante(s) são bônus de continente e só "
+						+ "podem ser colocados no próprio continente", boundElsewhere));
+			}
+			playerHasAvailableTroopsToAdd(player, fromPlayer);
+		}
+
+		continent.deduceTroops(fromContinent);
+		player.deduceTroops(fromPlayer);
+		country.addTroops(qtdTroops);
+	}
+
+	public void addTroops(int srcPlayer, int qtdTroops, int tgtCountry) {
+		isMyTurnInProgress(srcPlayer);
+		isAddPhase(classicGame.getTurnPhase());
+		isPositiveQuantity(qtdTroops);
+
+		ClassicGameCountry country = classicGame.requireCountry(tgtCountry);
 		isCountryOwner(srcPlayer, country);
 
 		ClassicGamePlayer player = classicGame.getPlayer(srcPlayer);
@@ -130,49 +192,50 @@ public class ClassicGamePActions {
 
 		player.deduceTroops(qtdTroops);
 		country.addTroops(qtdTroops);
-
-		//TODO SPRINT2 - COMNS - send update to other players country update, player update
 	}
 
 	public void addContinentTroops(int srcPlayer, int qtdTroops, int tgtCountry) {
-		isMyTurn(srcPlayer, classicGame.getCurrentPlayer());
-		ClassicGameCountry country = classicGame.getCountry(tgtCountry);
+		isMyTurnInProgress(srcPlayer);
+		isAddPhase(classicGame.getTurnPhase());
+		isPositiveQuantity(qtdTroops);
+
+		ClassicGameCountry country = classicGame.requireCountry(tgtCountry);
 		isCountryOwner(srcPlayer, country);
 
 		ClassicGameContinent continent = country.getContinent();
+		isContinentOwner(srcPlayer, continent);
 		continentHasAvailableTroopsToAdd(continent, qtdTroops);
 
 		continent.deduceTroops(qtdTroops);
 		country.addTroops(qtdTroops);
-
-		//TODO SPRINT2 - COMNS - send update to other players country update, player update
 	}
 
 	/**
 	 * Exchanges cards for troops during the add phase.
-	 * The player must have at least 3 cards, and they must form a valid combination
+	 * The player must hand in exactly 3 cards forming a valid combination
 	 * (3 of the same shape or 3 different shapes).
 	 *
 	 * @param srcPlayer the player exchanging cards
 	 * @param countryCodes the country codes of the cards to exchange
+	 * @return the troops received for the exchange (bonus on owned territories not included)
 	 * @throws GameRulesException if the exchange is invalid
 	 */
-	public void exchangeCards(int srcPlayer, List<Integer> countryCodes) {
-		// Validate it's the player's turn and the add phase
-		isMyTurn(srcPlayer, classicGame.getCurrentPlayer());
+	public int exchangeCards(int srcPlayer, List<Integer> countryCodes) {
+		isMyTurnInProgress(srcPlayer);
 		isAddPhase(classicGame.getTurnPhase());
 
-		// Get the player
 		ClassicGamePlayer player = classicGame.getPlayer(srcPlayer);
 
-		// Validate the cards can be exchanged
 		ExchangeCardsEvaluator.validateExchange(player, countryCodes);
 
-		// Process the exchange and get the troops gained
 		int troopsGained = classicGame.exchangeCards(player, countryCodes);
 		log.info(format("Player [%s] exchanged cards for [%d] troops", player.getNickName(), troopsGained));
+		return troopsGained;
+	}
 
-		///TODO SPRINT2 - COMNS - send update to other players about the card exchange
+	private void isMyTurnInProgress(int srcPlayer) {
+		isMatchInProgress(classicGame.getMatchStatus() == ClassicGame.MatchStatus.IN_PROGRESS);
+		isMyTurn(srcPlayer, classicGame.getCurrentPlayer());
 	}
 
 }

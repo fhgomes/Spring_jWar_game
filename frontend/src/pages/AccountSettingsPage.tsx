@@ -9,7 +9,8 @@ import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Label } from '@/components/ui/Label';
 import { Modal } from '@/components/ui/Modal';
-import { apiClient } from '@/lib/api';
+import { apiClient, errorMessage } from '@/lib/api';
+import { IS_GUEST } from '@/lib/env';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useToastStore } from '@/stores/useToastStore';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
@@ -60,17 +61,23 @@ export default function AccountSettingsPage() {
   });
 
   const onSubmit = async (values: SettingsForm) => {
-    await save.mutateAsync({
-      displayName: values.displayName,
-      photoUrl: values.photoUrl || null,
-    });
-    reset(values);
+    try {
+      await save.mutateAsync(
+        IS_GUEST
+          ? { displayName: values.displayName.trim() }
+          : { displayName: values.displayName, photoUrl: values.photoUrl || null },
+      );
+      reset(values);
+    } catch (err) {
+      toast({ variant: 'error', title: errorMessage(err, t('common.error')) });
+    }
   };
 
   // Delete account flow
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [confirmEmail, setConfirmEmail] = useState('');
-  const deleteMatchesEmail = confirmEmail.trim().toLowerCase() === profile?.email.toLowerCase();
+  const profileEmail = profile?.email?.toLowerCase() ?? '';
+  const deleteMatchesEmail = profileEmail !== '' && confirmEmail.trim().toLowerCase() === profileEmail;
 
   const deleteMutation = useMutation({
     mutationFn: async () => {
@@ -84,10 +91,7 @@ export default function AccountSettingsPage() {
       }
       await doSignOut();
     },
-    onSuccess: () => {
-      queryClient.clear();
-      navigate('/goodbye');
-    },
+    onSuccess: () => navigate('/goodbye'),
   });
 
   return (
@@ -102,62 +106,71 @@ export default function AccountSettingsPage() {
               <Label htmlFor="account-display-name">{t('account.display_name')}</Label>
               <Input
                 id="account-display-name"
-                {...register('displayName', { required: true, minLength: 2, maxLength: 40 })}
+                {...register('displayName', {
+                  required: true,
+                  minLength: 2,
+                  maxLength: IS_GUEST ? 20 : 40,
+                })}
               />
             </div>
-            <div>
-              <Label htmlFor="account-photo">{t('account.photo_url')}</Label>
-              <Input
-                id="account-photo"
-                type="url"
-                placeholder="https://..."
-                {...register('photoUrl')}
-              />
-            </div>
+            {/* Photo, e-mail and account deletion belong to Firebase accounts (contract §1). */}
+            {!IS_GUEST && (
+              <>
+                <div>
+                  <Label htmlFor="account-photo">{t('account.photo_url')}</Label>
+                  <Input
+                    id="account-photo"
+                    type="url"
+                    placeholder="https://..."
+                    {...register('photoUrl')}
+                  />
+                </div>
 
-            <dl className="grid grid-cols-2 gap-4 rounded-md border border-table-700 bg-table-900 p-3 text-sm">
-              <div>
-                <dt className="text-table-300">{t('account.email')}</dt>
-                <dd className="text-army-white">{profile?.email}</dd>
-              </div>
-              <div>
-                <dt className="text-table-300">{t('account.email_verified')}</dt>
-                <dd
-                  className={
-                    firebaseUser?.emailVerified ? 'text-green-400' : 'text-yellow-400'
-                  }
-                >
-                  {firebaseUser?.emailVerified
-                    ? t('account.email_verified')
-                    : t('account.email_unverified')}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-table-300">{t('account.created_at')}</dt>
-                <dd className="text-army-white">
-                  {profile?.createdAt ? formatDate(profile.createdAt, { dateStyle: 'long' }) : '—'}
-                </dd>
-              </div>
-            </dl>
+                <dl className="grid grid-cols-2 gap-4 rounded-md border border-table-700 bg-table-900 p-3 text-sm">
+                  <div>
+                    <dt className="text-table-300">{t('account.email')}</dt>
+                    <dd className="break-all text-army-white">{profile?.email}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-table-300">{t('account.email_verified')}</dt>
+                    <dd
+                      className={
+                        firebaseUser?.emailVerified ? 'text-green-400' : 'text-yellow-400'
+                      }
+                    >
+                      {firebaseUser?.emailVerified
+                        ? t('account.email_verified')
+                        : t('account.email_unverified')}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-table-300">{t('account.created_at')}</dt>
+                    <dd className="text-army-white">
+                      {profile?.createdAt
+                        ? formatDate(profile.createdAt, { dateStyle: 'long' })
+                        : '—'}
+                    </dd>
+                  </div>
+                </dl>
+              </>
+            )}
           </CardBody>
 
           <CardFooter className="flex items-center justify-between">
             <Button type="submit" disabled={!isDirty} loading={isSubmitting || save.isPending}>
               {t('common.save')}
             </Button>
-            <Button
-              type="button"
-              variant="danger"
-              onClick={() => setDeleteOpen(true)}
-            >
-              {t('account.delete_account')}
-            </Button>
+            {!IS_GUEST && (
+              <Button type="button" variant="danger" onClick={() => setDeleteOpen(true)}>
+                {t('account.delete_account')}
+              </Button>
+            )}
           </CardFooter>
         </form>
       </Card>
 
       <Modal
-        open={deleteOpen}
+        open={deleteOpen && !IS_GUEST}
         onClose={() => setDeleteOpen(false)}
         title={t('account.delete_account_title')}
         description={t('account.delete_account_description')}
@@ -166,10 +179,10 @@ export default function AccountSettingsPage() {
         <div className="space-y-4">
           <Input
             type="email"
-            placeholder={t('account.delete_account_placeholder') ?? ''}
+            placeholder={t('account.delete_account_placeholder')}
             value={confirmEmail}
             onChange={(e) => setConfirmEmail(e.target.value)}
-            aria-label={t('account.delete_account_placeholder') ?? ''}
+            aria-label={t('account.delete_account_placeholder')}
           />
           {!deleteMatchesEmail && (
             <p className="text-xs text-table-300">{t('account.delete_account_helper')}</p>

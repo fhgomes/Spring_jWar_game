@@ -19,8 +19,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import lombok.extern.slf4j.Slf4j;
 
 @Slf4j
@@ -84,13 +86,18 @@ public class ClassicGameDist {
 		}
 	}
 
+	/**
+	 * A colour chosen before the match (in the room) is kept; only players without one
+	 * draw from the colours nobody picked.
+	 */
 	public void distributeColors(List<ClassicGamePlayer> players) {
-		List<EGameColors> shuffledColors = shuffleColors();
+		List<EGameColors> freeColors = shuffleColors();
+		players.forEach(player -> freeColors.remove(player.getColor()));
 
-		for (int i = 0; i < players.size(); i++) {
-			EGameColors assignColor = shuffledColors.get(i);
-			ClassicGamePlayer player = players.get(i);
-			player.setColor(assignColor);
+		for (ClassicGamePlayer player : players) {
+			if (player.getColor() == null) {
+				player.setColor(freeColors.remove(0));
+			}
 			log.info(format(PLAYER_COLOR, player.getNickName(), player.getColor().getName()));
 		}
 	}
@@ -145,19 +152,18 @@ public class ClassicGameDist {
 		}
 	}
 
-	public void distributeFirstRoundsTroops(int qtdPlayers, ClassicGamePlayer player) {
-		int troopsNewRound = getTroopsFirstRounds(qtdPlayers);
-		player.addTroops(troopsNewRound);
-	}
-
-
+	/**
+	 * Manual §4: half the owned territories (never less than 3) to place anywhere, plus the
+	 * bonus of every whole continent, which goes to that continent's own pool.
+	 *
+	 * @param classicGameContinents the continents the player owns entirely; null when none
+	 */
 	public void distributeRoundTroops(ClassicGamePlayer player, List<ClassicGameContinent> classicGameContinents) {
-		int troopsNewRound = MIN_ROUND_TROOPS;
-		if (player.getOwnedCountries().size() > 7) {
-			troopsNewRound = player.getOwnedCountries().size() /2;
-		}
+		int troopsNewRound = Math.max(MIN_ROUND_TROOPS, player.getOwnedCountries().size() / 2);
 		player.addTroops(troopsNewRound);
-		classicGameContinents.forEach(ClassicGameContinent::addRoundTroops);
+		if (classicGameContinents != null) {
+			classicGameContinents.forEach(ClassicGameContinent::addRoundTroops);
+		}
 	}
 
 	/**
@@ -181,23 +187,6 @@ public class ClassicGameDist {
 				continentOwners.get(ownerCode).add(continent);
 			}
 		}
-	}
-
-	private int getTroopsFirstRounds(int qtdPlayers) {
-		int troopsNewRound = 0;
-		if (qtdPlayers == 6) {
-			troopsNewRound = 3;
-		}
-		if (qtdPlayers == 5) {
-			troopsNewRound = 4;
-		}
-		if (qtdPlayers == 4) {
-			troopsNewRound = 5;
-		}
-		if (qtdPlayers == 3) {
-			troopsNewRound = 7;
-		}
-		return troopsNewRound;
 	}
 
 	/**
@@ -225,9 +214,10 @@ public class ClassicGameDist {
 	 *
 	 * @param cardsDeck the deck to draw from
 	 * @param player the player to give the card to
-	 * @throws GameRulesException if the deck is empty or the player already has the maximum number of cards
+	 * @return true when a card was drawn; false when the player's hand is already full
+	 * @throws GameRulesException if the deck is empty
 	 */
-	public void drawCardForPlayer(List<EClassicCountryCard> cardsDeck, ClassicGamePlayer player) {
+	public boolean drawCardForPlayer(List<EClassicCountryCard> cardsDeck, ClassicGamePlayer player) {
 		if (cardsDeck.isEmpty()) {
 			log.info(format(CANNOT_DRAW_EMPTY_DECK));
 			throw new GameRulesException(CANNOT_DRAW_EMPTY_DECK);
@@ -235,7 +225,7 @@ public class ClassicGameDist {
 
 		if (player.hasMaxCards()) {
 			log.info(format(CANNOT_DRAW_MAX_CARDS, player.getNickName()));
-			return;
+			return false;
 		}
 
 		EClassicCountryCard card = cardsDeck.remove(0);
@@ -246,6 +236,7 @@ public class ClassicGameDist {
 		player.updateCanExchangeCards(canExchange);
 
 		log.info(format(PLAYER_DREW_CARD, player.getNickName(), card.getCountry().getName()));
+		return true;
 	}
 
 	/**
@@ -311,6 +302,12 @@ public class ClassicGameDist {
 	 */
 	public void distributeObjectiveCards(List<ClassicGamePlayer> players) {
 		List<EObjectiveCard> objectiveCardsDeck = initializeObjectiveCardsDeck();
+
+		// Manual §2.2: objectives about armies that are not in the match leave the draw.
+		Set<EGameColors> colorsInMatch = new HashSet<>();
+		players.forEach(player -> colorsInMatch.add(player.getColor()));
+		objectiveCardsDeck.removeIf(card -> card.getTargetPlayerColor() != null
+			&& !colorsInMatch.contains(card.getTargetPlayerColor()));
 
 		if (objectiveCardsDeck.isEmpty()) {
 			log.info(format(CANNOT_DISTRIBUTE_OBJECTIVES));

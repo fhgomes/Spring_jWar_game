@@ -1,0 +1,130 @@
+# 013 — Partida jogável em DEV: contrato entre servidor e tela
+
+Objetivo: uma pessoa abre o jogo no navegador do celular, digita só o nome, cria uma sala, completa
+com bots e joga uma partida inteira de War. Este arquivo é o contrato congelado entre o servidor
+(`jwar-server/`) e a tela (`frontend/`). Onde este contrato e o código atual divergem, vale o contrato.
+
+Tudo é JSON. Erros seguem o envelope atual: `{ "code": "...", "message": "texto em PT-BR", ... }`.
+
+## 1. Modo de autenticação "guest"
+
+Propriedade `app.auth.mode` (env `APP_AUTH_MODE`): `firebase` (padrão, comportamento atual) ou `guest`.
+Em `guest` o Firebase não é usado em nenhum ponto.
+
+- `POST /api/auth/guest` (público) — corpo `{ "displayName": "Fernando" }` (2 a 20 caracteres depois do trim).
+  Resposta `201`: `{ "token": "<opaco>", "user": UserResponse }`. Cada chamada cria um usuário novo
+  (`provider = "guest"`). Em modo `firebase` responde `404`.
+- O token é opaco para a tela, assinado no servidor com HMAC-SHA256 usando `app.auth.guest-secret`
+  (env `APP_AUTH_GUEST_SECRET`, obrigatório e com 32+ caracteres em modo guest; sem ele o servidor não sobe).
+  Não expira. Token inválido → `401` com `code` `INVALID_TOKEN`.
+- Todas as outras rotas usam `Authorization: Bearer <token>` como hoje. O STOMP CONNECT usa o mesmo cabeçalho.
+- `GET /api/me` → `UserResponse` (`id`, `displayName`, `provider`, `createdAt`; `email`/`firebaseUid` podem vir
+  preenchidos com valores sintéticos e a tela não os mostra).
+
+A tela decide o modo em tempo de build: `VITE_AUTH_MODE=guest|firebase` (padrão `firebase`). Em `guest` nenhum
+código do Firebase é carregado nem inicializado; a tela de entrada é um campo de nome e um botão "Entrar";
+o token fica em `localStorage` (`jwar.guest.token`); "Sair" apaga o token.
+
+## 2. Caminho base
+
+A tela é servida atrás de um prefixo (ex.: `/jwar/`) que o gateway remove antes de chegar ao servidor.
+O servidor continua na raiz e não sabe do prefixo. A tela usa `VITE_BASE_PATH` (padrão `/`, sempre com barra
+no fim): `base` do Vite, `basename` do router, API em `${BASE}api`, WebSocket em `${BASE}ws`.
+
+## 3. Cores
+
+As seis cores são as do motor: `RED`, `BLUE`, `GREEN`, `YELLOW`, `PURPLE`, `GRAY`. A cor escolhida na sala é a
+cor do jogador na partida (o motor deixa de sortear cor para quem já tem uma).
+
+## 4. Salas
+
+Rotas existentes mantidas: `POST /api/rooms`, `GET /api/rooms?status=open`, `GET /api/rooms/{id}`,
+`POST /api/rooms/{id}/join`, `POST /api/rooms/{id}/leave`, `PATCH /api/rooms/{id}/members/me`,
+`POST /api/rooms/{id}/messages`, `POST /api/rooms/{id}/start` → `{ "matchId": "uuid" }`.
+
+Mudanças:
+
+- `RoomDetail` ganha `activeMatchId` (uuid ou ausente): a partida em andamento ou a última encerrada da sala.
+- `RoomMemberDto` ganha `bot` (boolean). Campos: `userId`, `displayName`, `color`, `isHost`, `bot`, `joinedAt`.
+- `GET /api/rooms/{id}/messages` → lista de `RoomMessageDto` (`id`, `senderId`, `senderName`, `text`, `sentAt`),
+  as 50 mais recentes em ordem cronológica.
+- `POST /api/rooms/{id}/bots` (só o host, sala `OPEN`) → `RoomDetail`. Adiciona um bot com nome próprio
+  ("Bot Napoleão", "Bot Cleópatra"...) e a primeira cor livre. Sala cheia → `400 ROOM_FULL`.
+- `DELETE /api/rooms/{id}/bots/{userId}` (só o host) → `RoomDetail`.
+- `maxPlayers` aceita 3 a 6. Partida exige 3 a 6 membros (humanos + bots).
+- `GET /api/me/matches` → `MatchSummary[]`, agora com `roomName`; a tela usa para "continuar partida".
+- Evento `MATCH_STARTED` em `/topic/rooms/{id}`: payload com `matchId`.
+
+## 5. Partida
+
+- `GET /api/matches/{id}` → `GameStateSnapshot` do ponto de vista de quem chama.
+- `POST /api/matches/{id}/add-troops` `{ "countryCode": 12, "qty": 1 }` → snapshot.
+- `POST /api/matches/{id}/attack` `{ "srcCountryCode": 12, "tgtCountryCode": 13 }` → `{ "result": AttackResultDto, "state": snapshot }`.
+  O servidor sempre usa o máximo de dados permitido (não há escolha de dados). `attackerTroops` deixa de existir.
+- `POST /api/matches/{id}/move-troops` `{ "srcCountryCode", "tgtCountryCode", "qty" }` → snapshot.
+- `POST /api/matches/{id}/end-phase` → snapshot. Em `ADD` com tropas por colocar → `400 TROOPS_REMAINING`.
+  Em `ADD` com 5 cartas na mão → `400 MUST_EXCHANGE`.
+- `POST /api/matches/{id}/exchange-cards` `{ "cardCodes": [1, 7, 30] }` → `{ "troopsAwarded": 4, "state": snapshot }`.
+- Regra violada → `400` com `code` `GAME_RULE` e a mensagem do motor em PT-BR. Fora do turno → `400 NOT_YOUR_TURN`.
+- Partida que não está mais na memória do servidor (reinício) → `410 MATCH_LOST`.
+
+### GameStateSnapshot
+
+```jsonc
+{
+  "matchId": "uuid",
+  "roomId": "uuid",
+  "status": "IN_PROGRESS",            // IN_PROGRESS | FINISHED
+  "currentTurnUserId": "uuid",
+  "currentPhase": "ADD",              // ADD | ATTACK | MOVE
+  "round": 3,                         // rodada, começa em 1
+  "players": [
+    { "userId": "uuid", "displayName": "Fernando", "color": "RED", "seq": 1,
+      "bot": false, "troopsAvailable": 5, "cardCount": 2, "territoryCount": 14, "eliminated": false }
+  ],
+  "countries": [
+    { "code": 12, "key": "BRASIL", "name": "Brasil", "continentCode": 1,
+      "ownerUserId": "uuid", "troops": 3, "neighbors": [10, 11, 13] }
+  ],
+  "continents": [
+    { "code": 1, "key": "AMS", "name": "América do Sul", "reward": 2, "ownerUserId": null }
+  ],
+  "log": [ { "seq": 41, "at": "2026-12-26T02:00:00Z", "text": "Bot Napoleão atacou Brasil a partir de Argentina (6, 4 × 5) e conquistou o território." } ],
+  "winnerUserId": null, "winnerDisplayName": null, "winnerObjective": null,   // preenchidos em FINISHED
+
+  // Só do ponto de vista de quem chama (ausentes para quem não é jogador):
+  "myObjective": "Conquistar 24 territórios",
+  "myCards": [ { "code": 12, "countryKey": "BRASIL", "countryName": "Brasil", "shape": "CIRCLE" } ],  // coringa: countryKey null, shape "JOKER"
+  "troopsToDeploy": 5,                // tropas que quem chama ainda tem a colocar (geral + bônus de continente)
+  "mustExchange": false,              // true com 5 cartas na mão na fase ADD do próprio turno
+  "canExchange": true,                // existe ao menos uma troca válida na mão
+  "exchangePrize": 4                  // tropas da próxima troca
+}
+```
+
+- `countries[].key` é o nome do enum do motor (`EClassicCountries.name()`); `code` é o código numérico.
+  `neighbors` são os códigos com fronteira, para a tela destacar alvos válidos.
+- `log` traz as últimas 40 entradas, em ordem cronológica, em PT-BR, prontas para exibir.
+- Bônus de continente: o servidor trata sozinho. `add-troops` em país de um continente inteiro do jogador
+  gasta primeiro o bônus daquele continente; `troopsToDeploy` soma tudo.
+- Partida encerrada continua consultável (mapa final) enquanto o servidor não reiniciar.
+
+### Eventos STOMP em `/topic/matches/{id}`
+
+Envelope atual `{ type, matchId, payload, timestamp }`. A tela trata qualquer evento como "recarregar o
+snapshot" e também faz polling a cada 2,5 s, então o WebSocket é otimização, não requisito.
+
+## 6. Bots
+
+Bot é um membro da sala com `bot: true`. Na vez de um bot o servidor joga sozinho, com pausa visível entre
+ações (cerca de 600 ms): troca cartas quando é obrigado ou vale a pena, coloca todas as tropas, ataca enquanto
+tiver vantagem, move e passa a vez. Um bot nunca trava a partida: qualquer erro dele encerra o turno dele.
+
+## 7. Regras do motor que passam a valer
+
+- Território conquistado entra na lista do novo dono (contagem de territórios e tropas por rodada corretas).
+- Jogador sem territórios está eliminado e não joga mais; as cartas dele vão para quem o eliminou.
+- Sobrou um jogador só → ele vence.
+- Objetivo "destruir o exército X": vence quem eliminar X; se X for a própria cor, não estiver na partida ou
+  for eliminado por outro jogador, o objetivo vira "conquistar 24 territórios".
+- Na primeira rodada só se colocam exércitos (sem ataque nem movimento), como no manual.

@@ -2,7 +2,6 @@ import { useTranslation } from 'react-i18next';
 import { Lock, Users } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Card, CardBody, CardFooter, CardHeader } from '@/components/ui/Card';
-import { ARMY_COLOR_HEX } from '@/types/game';
 import type { RoomSummary } from '@/types/api';
 
 interface Props {
@@ -32,8 +31,8 @@ export function RoomCard({ room, onJoin, joining }: Props) {
         {room.hasPassword && (
           <span
             className="rounded-full bg-table-700 p-1.5 text-table-200"
-            aria-label={t('lobby.password_required') ?? ''}
-            title={t('lobby.password_required') ?? ''}
+            aria-label={t('lobby.password_required')}
+            title={t('lobby.password_required')}
           >
             <Lock className="h-3.5 w-3.5" />
           </span>
@@ -48,26 +47,14 @@ export function RoomCard({ room, onJoin, joining }: Props) {
           </span>
         </div>
 
-        {room.claimedColors && room.claimedColors.length > 0 && (
-          <div className="mt-3 flex gap-1.5">
-            {room.claimedColors.map((c) => (
-              <span
-                key={c}
-                title={t(`colors.${c}`) ?? c}
-                aria-label={t(`colors.${c}`) ?? c}
-                className="h-3.5 w-3.5 rounded-full border border-table-600"
-                style={{ backgroundColor: ARMY_COLOR_HEX[c] }}
-              />
-            ))}
-          </div>
-        )}
       </CardBody>
 
       <CardFooter>
         <Button
           variant="primary"
-          size="sm"
+          size="md"
           fullWidth
+          data-testid="room-join"
           disabled={isFull}
           loading={joining}
           onClick={() => onJoin(room)}

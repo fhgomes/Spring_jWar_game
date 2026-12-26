@@ -13,13 +13,15 @@ const config: Config = {
     },
     extend: {
       colors: {
-        // Six WAR army colors (Manual §2.1)
+        // The six engine army colours (contract §3) — keep in sync with
+        // ARMY_COLOR_HEX in src/types/game.ts. `white` is the UI text colour.
         army: {
           red: '#dc2626',
           blue: '#2563eb',
           green: '#16a34a',
           yellow: '#eab308',
-          black: '#1f2937',
+          purple: '#9333ea',
+          gray: '#6b7280',
           white: '#f9fafb',
         },
         // Board table (dark green-brown background)
@@ -60,6 +62,7 @@ const config: Config = {
       },
       boxShadow: {
         soft: '0 2px 8px rgba(0, 0, 0, 0.2)',
+        strong: '0 8px 24px rgba(0, 0, 0, 0.4)',
         glow: '0 0 20px rgba(220, 38, 38, 0.4)',
       },
       keyframes: {
@@ -78,7 +81,7 @@ const config: Config = {
         },
       },
       animation: {
-        'dice-roll': 'dice-roll 800ms ease-in-out',
+        'dice-roll': 'dice-roll 450ms ease-out both',
         'slide-in-right': 'slide-in-right 250ms ease-out',
       },
     },

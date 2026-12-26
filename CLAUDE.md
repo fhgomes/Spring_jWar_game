@@ -12,7 +12,7 @@ always wins** when documents conflict.
 
 | Document | Use for |
 |---|---|
-| [`.specify/memory/constitution.md`](.specify/memory/constitution.md) | **v1.0.0 — five binding principles.** Authoritative. |
+| [`.specify/memory/constitution.md`](.specify/memory/constitution.md) | **v1.0.1 — five binding principles.** Authoritative. |
 | [`AGENTS.md`](AGENTS.md) | Tool-agnostic agent contract (build commands, hard rules, extension points). |
 | [`.ai/tech-guide.md`](.ai/tech-guide.md) | Long-form architecture + design pattern walkthroughs with `file:line` citations. |
 | [`.ai/tech-best-practices.md`](.ai/tech-best-practices.md) | Project-specific conventions, do/don't tables, PR checklist, common pitfalls. |
@@ -137,8 +137,10 @@ Claude has full autonomy on this project for:
 
 ## Git Workflow
 
-- **NEVER** create git commits, push changes, or create pull requests
-- User handles all git operations manually
+- Agents MAY commit and push to this repository (owner decision, 2026-12-26; replaces the old "never commit" rule).
+- Commit only work that builds and passes its tests; no attribution lines in commit messages.
+- Never force-push, never rewrite history, never commit secrets (`.env*`, `secrets/`, host-specific overrides).
+- This repository is PUBLIC: nothing host-specific or private (addresses, hostnames, credentials) goes into tracked files.
 - Only make code changes when requested
 
 ## Spec-Kit Integration

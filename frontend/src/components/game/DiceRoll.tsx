@@ -1,64 +1,37 @@
-import { useEffect, useState } from 'react';
 import { cn } from '@/lib/utils';
 
 interface DiceRollProps {
   values: number[];
   variant: 'attack' | 'defense';
-  animate?: boolean;
+  label: string;
 }
 
-export function DiceRoll({ values, variant, animate = true }: DiceRollProps) {
-  const [rolling, setRolling] = useState(animate);
-
-  useEffect(() => {
-    if (!animate) {
-      setRolling(false);
-      return;
-    }
-    setRolling(true);
-    const timer = setTimeout(() => setRolling(false), 800);
-    return () => clearTimeout(timer);
-  }, [values, animate]);
-
-  return (
-    <div className="flex items-center gap-2">
-      {values.map((v, i) => (
-        <Die
-          key={`${variant}-${i}`}
-          value={v}
-          rolling={rolling}
-          variant={variant}
-          delayMs={i * 80}
-        />
-      ))}
-    </div>
-  );
-}
-
-interface DieProps {
-  value: number;
-  rolling: boolean;
-  variant: 'attack' | 'defense';
-  delayMs: number;
-}
-
-function Die({ value, rolling, variant, delayMs }: DieProps) {
-  const bg = variant === 'attack' ? '#dc2626' : '#1f2937';
-  const fg = '#f9fafb';
+/** The dice of one side of an attack, as rolled by the server. */
+export function DiceRoll({ values, variant, label }: DiceRollProps) {
   return (
     <div
-      className={cn(
-        'grid h-10 w-10 place-items-center rounded-md text-base font-bold shadow-soft',
-        rolling && 'animate-dice-roll',
-      )}
-      style={{
-        backgroundColor: bg,
-        color: fg,
-        animationDelay: `${delayMs}ms`,
-      }}
-      aria-label={`${variant === 'attack' ? 'Ataque' : 'Defesa'}: ${value}`}
+      className="flex items-center gap-1.5"
+      role="img"
+      aria-label={`${label}: ${values.join(', ')}`}
+      data-testid={`dice-${variant}`}
+      data-values={values.join(',')}
     >
-      {value}
+      {values.map((v, i) => (
+        <span
+          // Dice have no identity beyond their position in the roll.
+          key={i}
+          className={cn(
+            'grid h-9 w-9 animate-dice-roll place-items-center rounded-md border text-lg font-bold tabular-nums shadow-soft',
+            variant === 'attack'
+              ? 'border-red-300 bg-army-red text-white'
+              : 'border-table-300 bg-table-100 text-table-950',
+          )}
+          style={{ animationDelay: `${i * 60}ms` }}
+          aria-hidden="true"
+        >
+          {v}
+        </span>
+      ))}
     </div>
   );
 }

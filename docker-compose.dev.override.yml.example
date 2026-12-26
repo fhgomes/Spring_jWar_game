@@ -1,0 +1,12 @@
+# Host override TEMPLATE (tracked). On the host:
+#   cp docker-compose.dev.override.yml.example docker-compose.dev.override.yml   (untracked, host-specific)
+# scripts/deploy-dev.sh passes both files when the override exists.
+services:
+  postgres:
+    # Run as the host user that owns the data volume.
+    user: "1000:1000"
+  app:
+    user: "1000:1000"
+    # compose APPENDS port lists: add the private address the reverse proxy reaches. Never 0.0.0.0.
+    ports:
+      - "10.0.0.1:${APP_PORT:-8080}:8080"

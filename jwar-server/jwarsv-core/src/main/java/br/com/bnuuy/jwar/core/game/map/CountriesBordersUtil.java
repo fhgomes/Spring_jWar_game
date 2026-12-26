@@ -2,6 +2,7 @@ package br.com.bnuuy.jwar.core.game.map;
 
 import static br.com.bnuuy.jwar.core.game.map.EClassicCountries.*;
 
+import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -64,10 +65,42 @@ public final class CountriesBordersUtil {
 		BORDERS.put(OMK, List.of(MOS, ARA, CHI, MON, DUD));
 		BORDERS.put(MON, List.of(CHI, OMK, DUD, CHT));
 		BORDERS.put(DUD, List.of(OMK, MON, CHT, SIB));
+
+		makeSymmetric();
+	}
+
+	/**
+	 * A border is a two-way relation, but the table above was typed one side at a time and
+	 * some sides are missing (Alaska has no entry of its own). Every declared pair is
+	 * mirrored here and self-references are dropped, so no pair has to be typed twice.
+	 */
+	private static void makeSymmetric() {
+		Map<EClassicCountries, List<EClassicCountries>> symmetric = new EnumMap<>(EClassicCountries.class);
+		for (EClassicCountries country : EClassicCountries.values()) {
+			symmetric.put(country, new ArrayList<>());
+		}
+		BORDERS.forEach((country, neighbors) -> {
+			for (EClassicCountries neighbor : neighbors) {
+				if (neighbor == country) {
+					continue;
+				}
+				if (!symmetric.get(country).contains(neighbor)) {
+					symmetric.get(country).add(neighbor);
+				}
+				if (!symmetric.get(neighbor).contains(country)) {
+					symmetric.get(neighbor).add(country);
+				}
+			}
+		});
+		symmetric.forEach((country, neighbors) -> BORDERS.put(country, List.copyOf(neighbors)));
 	}
 
 	public static boolean hasBorder(EClassicCountries src, EClassicCountries tgt) {
 		return BORDERS.get(src).contains(tgt);
+	}
+
+	public static List<EClassicCountries> getBorders(EClassicCountries country) {
+		return BORDERS.get(country);
 	}
 
 	private CountriesBordersUtil() {
