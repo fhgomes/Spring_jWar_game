@@ -14,9 +14,9 @@ export interface TerritoryGeometry {
   continent: ContinentKey;
   /** PT-BR name, used only when the snapshot has no such country. */
   name: string;
-  /** SVG polygon path data. */
+  /** Outline of the territory, as SVG path data. */
   pathD: string;
-  /** Centre of the cell. */
+  /** Where the army counter sits, inside the territory. */
   centroid: { x: number; y: number };
 }
 
@@ -26,8 +26,10 @@ export interface ContinentMeta {
   key: ContinentKey;
   /** PT-BR display name. */
   name: string;
-  /** Colour of the continent backdrop. */
+  /** Colour of the continent caption. */
   tint: string;
+  /** Where the caption is written, out at sea. */
+  caption: { x: number; y: number };
   /** Bonus troops when fully owned (the snapshot's `reward` wins when present). */
   reward: number;
 }

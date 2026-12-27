@@ -5,8 +5,8 @@ import { clamp } from '@/lib/utils';
 import { VIEWBOX } from './map-data';
 
 /**
- * Smallest scale (CSS px per viewBox unit) at which a territory cell
- * (92 × 72 units) is still a comfortable tap target: 55 × 43 px.
+ * Smallest scale (CSS px per board unit) at which the army counters are still
+ * comfortable to read and to tap: their tap area (54 units) is then 32 px.
  */
 const MIN_COMFORT_SCALE = 0.6;
 const MAX_DEFAULT_SCALE = 0.9;
