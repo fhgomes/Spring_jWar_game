@@ -1,5 +1,8 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import reliefUrl from '@/assets/map/relief.webp';
+import seaUrl from '@/assets/map/sea.webp';
+import { LandDecor, SeaDecor, SkyDecor } from './BoardDecor';
 import { CONTINENTS, TERRITORIES, VIEWBOX } from './map-data';
 import { CONTINENT_SHAPES, SEA_ROUTES } from './map-geometry';
 import {
@@ -32,11 +35,15 @@ function chartLines(step: number): string {
 
 const CHART = chartLines(100);
 const ALL_LAND = TERRITORIES.map((t) => t.pathD).join('');
+const BADGE_SPOTS = new Map(TERRITORIES.map((t) => [t.key, t.centroid]));
+const FRAME = 7;
 
 /**
- * The board, bottom to top: sea, shadow of the land, coast of each continent,
- * borders across the sea, the territories, the outlines of the current choice
- * and, over everything, names and army counters.
+ * The board, bottom to top: the floor of the sea and what sails on it, shadow
+ * of the land, coast of each continent, borders across the sea, the
+ * territories, the relief of the land, the groove that sets every territory
+ * apart, landmarks, the outlines of the current choice, clouds and, over
+ * everything, names and army counters.
  */
 export function BoardSvg({
   cellCountries,
@@ -75,16 +82,18 @@ export function BoardSvg({
       className="block h-full w-full select-none"
       preserveAspectRatio="xMidYMid meet"
     >
-      <defs>
-        <radialGradient id="oceanGradient" cx="50%" cy="45%" r="75%">
-          <stop offset="0%" stopColor="#1b3a5c" />
-          <stop offset="100%" stopColor="#0b1626" />
-        </radialGradient>
-      </defs>
-      <rect width={VIEWBOX.width} height={VIEWBOX.height} fill="url(#oceanGradient)" />
-      <path d={CHART} stroke="#7dd3fc" strokeOpacity={0.07} strokeWidth={1} fill="none" pointerEvents="none" />
+      <rect width={VIEWBOX.width} height={VIEWBOX.height} fill="#0d3868" />
+      <image
+        href={seaUrl}
+        width={VIEWBOX.width}
+        height={VIEWBOX.height}
+        preserveAspectRatio="none"
+        pointerEvents="none"
+      />
+      <path d={CHART} stroke="#bae6fd" strokeOpacity={0.09} strokeWidth={1} fill="none" pointerEvents="none" />
+      <SeaDecor />
 
-      <path d={ALL_LAND} fill="#020617" fillOpacity={0.55} transform="translate(4 6)" pointerEvents="none" />
+      <path d={ALL_LAND} fill="#020617" fillOpacity={0.5} transform="translate(5 8)" pointerEvents="none" />
 
       <g pointerEvents="none">
         {CONTINENTS.map((continent) => {
@@ -113,6 +122,7 @@ export function BoardSvg({
             strokeWidth={2}
             strokeDasharray="2 6"
             strokeLinecap="round"
+            className="board-route"
           />
         ))}
       </g>
@@ -129,9 +139,41 @@ export function BoardSvg({
         />
       ))}
 
+      <image
+        href={reliefUrl}
+        width={VIEWBOX.width}
+        height={VIEWBOX.height}
+        preserveAspectRatio="none"
+        pointerEvents="none"
+        className="board-relief"
+      />
+      <path
+        d={ALL_LAND}
+        fill="none"
+        stroke="#0a1424"
+        strokeWidth={3}
+        strokeLinejoin="round"
+        pointerEvents="none"
+        data-testid="territory-groove"
+      />
+      <LandDecor spots={BADGE_SPOTS} />
+
       {cells.map(({ geom, highlight }) => (
         <TerritoryOutline key={geom.key} geometry={geom} highlight={highlight} />
       ))}
+      <SkyDecor />
+      <rect
+        x={FRAME}
+        y={FRAME}
+        width={VIEWBOX.width - 2 * FRAME}
+        height={VIEWBOX.height - 2 * FRAME}
+        rx={10}
+        fill="none"
+        stroke="#e2e8f0"
+        strokeOpacity={0.28}
+        strokeWidth={1.5}
+        pointerEvents="none"
+      />
 
       <g pointerEvents="none">
         {CONTINENTS.map((continent) => {

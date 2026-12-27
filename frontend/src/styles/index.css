@@ -72,6 +72,66 @@ html {
   animation: territory-march 1.2s linear infinite;
 }
 
+/* The relief of the land: a gray picture that shades and lights the colours under it. */
+.board-relief {
+  mix-blend-mode: hard-light;
+}
+@supports not (mix-blend-mode: hard-light) {
+  .board-relief {
+    display: none;
+  }
+}
+
+/* Life on the board: ships and creatures bob, the whale blows, clouds cross the map. */
+@keyframes board-bob {
+  from {
+    transform: translateY(-1.2px) rotate(-2.5deg);
+  }
+  to {
+    transform: translateY(1.2px) rotate(2.5deg);
+  }
+}
+.board-bob {
+  transform-box: fill-box;
+  transform-origin: 50% 90%;
+  animation: board-bob 2.8s ease-in-out infinite alternate;
+}
+@keyframes board-spout {
+  0%,
+  55% {
+    opacity: 0;
+  }
+  70%,
+  90% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+.board-spout {
+  animation: board-spout 5s ease-in-out infinite;
+}
+@keyframes board-drift {
+  to {
+    transform: translateX(3400px);
+  }
+}
+.board-drift {
+  animation: board-drift 150s linear infinite;
+}
+.board-drift-slow {
+  animation: board-drift 230s linear infinite;
+}
+@keyframes board-route {
+  to {
+    stroke-dashoffset: -16;
+  }
+}
+.board-route {
+  animation: board-route 2.4s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

@@ -18,9 +18,22 @@ with the 42 territories of the game.
 - Names, codes and the place of the continent captions are typed by hand in
   `src/components/game/map-data.ts`.
 
-To rebuild (needs Python with shapely 2 or newer):
+- The board is drawn over two pictures, painted by the same script from the
+  Natural Earth 1:50m rasters (public domain as well) and warped by the same
+  projection:
+  - `relief.webp`: the shaded relief of the land (`SR_50M`), plus a raised edge
+    around every territory. It is a gray picture laid over the colours of the
+    armies with the `hard-light` blend, so mid gray changes nothing.
+  - `sea.webp`: the floor of the sea (`GRAY_50M_SR_OB`), lighter over the
+    shelves and around every coast of the board.
+- The compass rose, the ships, the sea creatures, the clouds and the landmarks
+  are drawn by hand in `src/components/game/BoardDecor.tsx`.
 
-    python frontend/scripts/build-map.py <dir with the Natural Earth geojson files> [preview.svg]
+To rebuild (needs Python with shapely 2 or newer; Pillow and numpy for the pictures):
 
-The rendering (colours, shadow, counters) is original to the jWar project (MIT
-licensed). No third-party artwork is embedded.
+    python frontend/scripts/build-map.py <dir with the Natural Earth geojson files> \
+        [--textures <dir with SR_50M.tif and GRAY_50M_SR_OB.tif>] [preview.svg]
+
+The rendering (colours, shadow, counters, drawings) is original to the jWar
+project (MIT licensed). The only third-party material is Natural Earth data,
+which is in the public domain.

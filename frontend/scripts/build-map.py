@@ -15,6 +15,13 @@ Usage (needs shapely >= 2):
 
     ne_50m_admin_0_countries.geojson
     ne_50m_admin_1_states_provinces.geojson
+
+With `--textures <dir>` (needs Pillow and numpy) it also paints the two pictures the board
+is drawn over, from the Natural Earth 1:50m rasters (public domain as well), warped by the
+same projection: the relief of the land and the floor of the sea.
+
+    SR_50M.tif            shaded relief
+    GRAY_50M_SR_OB.tif    gray earth with ocean bottom
 """
 import json
 import sys
@@ -145,6 +152,8 @@ MON-DUD
 
 # Small islands drawn larger than life, so that they can be read and tapped.
 ENLARGE = {'ISL': 1.7, 'MAD': 1.2, 'JAP': 1.15, 'ENG': 1.1}
+# Centre each enlarged island grew from (view units), filled in by `to_view`.
+ENLARGE_ORIGIN = {}
 # Where the army counter sits, when the automatic spot is a poor one (view units).
 BADGE_AT = {'FRA': (751, 300), 'ENG': (722, 236), 'ALE': (812, 255), 'SUM': (1243, 593), 'BOR': (1321, 589)}
 # Land smaller than this (view units²) is not drawn.
@@ -260,6 +269,7 @@ def to_view(lonlat):
         dense = shapely.segmentize(geom, 1.0)
         projected = shapely.transform(dense, project)
         if key in ENLARGE:
+            ENLARGE_ORIGIN[key] = (projected.centroid.x, projected.centroid.y)
             projected = affinity.scale(projected, ENLARGE[key], ENLARGE[key], origin='centroid')
         shapes[key] = projected
     return shapes
@@ -350,8 +360,138 @@ def check_borders(shapes):
     return problems
 
 
+# --- textures: relief of the land and floor of the sea ------------------------------------
+TEXTURE_SCALE = 1.5          # picture pixels per view unit
+FLAT_GRAY = 206              # shade of flat land in SR_50M
+SEA_RAMP = [(0.0, (7, 26, 56)), (0.3, (13, 56, 104)), (0.6, (24, 104, 150)), (1.0, (104, 204, 214))]
+
+
+def _unwarp(position, bands, descending=False):
+    """Inverse of `_warp`, on a numpy array; keeps going past both ends."""
+    import numpy as np
+    values, places, total = [], [], 0.0
+    for start, end, weight in bands:
+        if not values:
+            values.append(start)
+            places.append(0.0)
+        total += abs(end - start) * weight
+        values.append(end)
+        places.append(total)
+    first, last = bands[0][2], bands[-1][2]
+    sign = -1 if descending else 1
+    values = [values[0] - sign * 40] + values + [values[-1] + sign * 40]
+    places = [-40 * first] + places + [total + 40 * last]
+    return np.interp(position, places, values)
+
+
+def _sample(source, lon, lat):
+    """Bilinear reading of a whole-earth latitude/longitude picture."""
+    import numpy as np
+    height, width = source.shape
+    lon = (lon + 180.0) % 360.0
+    lat = np.clip(lat, -89.9, 89.9)
+    fx = lon / 360.0 * width - 0.5
+    fy = (90.0 - lat) / 180.0 * height - 0.5
+    x0 = np.floor(fx).astype(np.int64)
+    y0 = np.clip(np.floor(fy).astype(np.int64), 0, height - 2)
+    tx, ty = fx - x0, np.clip(fy - y0, 0.0, 1.0)
+    xa, xb = x0 % width, (x0 + 1) % width
+    top = source[y0, xa] * (1 - tx) + source[y0, xb] * tx
+    bottom = source[y0 + 1, xa] * (1 - tx) + source[y0 + 1, xb] * tx
+    return top * (1 - ty) + bottom * ty
+
+
+def textures(shapes, raster_dir):
+    import numpy as np
+    from PIL import Image, ImageDraw, ImageFilter
+    Image.MAX_IMAGE_PIXELS = None
+    scale = TEXTURE_SCALE
+    width, height = round(VIEW_W * scale), round(VIEW_H * scale)
+
+    def mask_of(geoms, value=255, base=None):
+        image = base or Image.new('L', (width, height), 0)
+        draw = ImageDraw.Draw(image)
+        for geom in geoms:
+            for polygon in parts(geom):
+                draw.polygon([(x * scale, y * scale) for x, y in polygon.exterior.coords], fill=value)
+                for hole in polygon.interiors:
+                    draw.polygon([(x * scale, y * scale) for x, y in hole.coords], fill=0)
+        return image
+
+    def blurred(array, radius):
+        image = Image.fromarray(np.clip(array * 255, 0, 255).astype(np.uint8))
+        return np.asarray(image.filter(ImageFilter.GaussianBlur(radius)), dtype=np.float32) / 255
+
+    def load(name):
+        image = Image.open(raster_dir / name).convert('L')
+        return np.asarray(image.resize((image.width // 2, image.height // 2), Image.LANCZOS), dtype=np.float32)
+
+    view_x, view_y = np.meshgrid((np.arange(width) + 0.5) / scale, (np.arange(height) + 0.5) / scale)
+    view_x, view_y = view_x.astype(np.float32), view_y.astype(np.float32)
+    lon_sea = _unwarp((view_x - PAD_LEFT) / SX, LON_BANDS)
+    lat_sea = _unwarp((view_y - PAD_TOP) / SY, LAT_BANDS, descending=True)
+
+    # The enlarged islands read the relief of the land they grew from.
+    land_x, land_y = view_x.copy(), view_y.copy()
+    for key, factor in ENLARGE.items():
+        inside = np.asarray(mask_of([shapes[key].buffer(3)])) > 0
+        cx, cy = ENLARGE_ORIGIN[key]
+        land_x[inside] = cx + (view_x[inside] - cx) / factor
+        land_y[inside] = cy + (view_y[inside] - cy) / factor
+    lon_land = _unwarp((land_x - PAD_LEFT) / SX, LON_BANDS)
+    lat_land = _unwarp((land_y - PAD_TOP) / SY, LAT_BANDS, descending=True)
+
+    land = np.asarray(mask_of(shapes.values()), dtype=np.float32) / 255
+
+    # Every territory a raised piece: light on the edges that face north-west, shade on the others.
+    ids = Image.new('L', (width, height), 0)
+    for index, geom in enumerate(shapes.values()):
+        mask_of([geom], value=index + 1, base=ids)
+    ids = np.asarray(ids)
+    edge = np.zeros(ids.shape, dtype=np.float32)
+    edge[:, 1:] = np.maximum(edge[:, 1:], ids[:, 1:] != ids[:, :-1])
+    edge[1:, :] = np.maximum(edge[1:, :], ids[1:, :] != ids[:-1, :])
+    plateau = 1.0 - np.clip(blurred(edge, 3.2 * scale) * 6.0, 0, 1)
+    step = max(1, round(1.5 * scale))
+    bevel = np.roll(plateau, (step, step), axis=(0, 1)) - np.roll(plateau, (-step, -step), axis=(0, 1))
+
+    relief = (_sample(load('SR_50M.tif'), lon_land, lat_land) - FLAT_GRAY) / 255
+    light = relief * 2.6 - bevel * 0.55
+    alpha = np.where(light < 0, np.clip(-light, 0, 0.5), np.clip(light * 1.6, 0, 0.5)) * (blurred(land, 1) > 0.02)
+    # Laid over the board with the `hard-light` blend: mid gray changes nothing, darker shades
+    # the colour underneath, lighter brightens it.
+    gray = np.where(light < 0, (1 - alpha) / 2, (1 + alpha) / 2)
+    target_dir = Path(__file__).resolve().parent.parent / 'src' / 'assets' / 'map'
+    Image.fromarray(np.round(gray * 255).astype(np.uint8), 'L').save(target_dir / 'relief.webp', quality=74,
+                                                                     method=6)
+
+    # The sea: its real floor, lighter over the shelves and around every coast of the board.
+    floor = _sample(load('GRAY_50M_SR_OB.tif'), lon_sea, lat_sea)
+    real_land = floor > 128
+    depth = np.clip((floor - 80) / 30, 0, 1) ** 0.8
+    depth[real_land] = 0.6
+    depth = blurred(depth, 0.8 * scale)
+    shore = np.maximum(blurred(land, 3 * scale) * 1.5 - 0.2, blurred(land, 11 * scale) * 0.7)
+    tone = np.clip(0.12 + depth * 0.6 + np.clip(shore, 0, 1) * 0.45, 0, 1)
+    edge_x = np.abs(view_x / VIEW_W - 0.5) * 2
+    edge_y = np.abs(view_y / VIEW_H - 0.5) * 2
+    tone *= 1.0 - 0.38 * np.clip(np.maximum(edge_x, edge_y) ** 3, 0, 1)
+    stops = [stop for stop, _ in SEA_RAMP]
+    sea = np.stack([np.interp(tone, stops, [colour[channel] for _, colour in SEA_RAMP]) for channel in range(3)],
+                   axis=-1)
+    Image.fromarray(np.round(sea).astype(np.uint8), 'RGB').save(target_dir / 'sea.webp', quality=82, method=6)
+    for name in ('relief.webp', 'sea.webp'):
+        print(f'{name}: {width}x{height}, {(target_dir / name).stat().st_size // 1024} KiB')
+
+
 def main():
-    data_dir = Path(sys.argv[1])
+    args = sys.argv[1:]
+    raster_dir = None
+    if '--textures' in args:
+        at = args.index('--textures')
+        raster_dir = Path(args[at + 1])
+        del args[at:at + 2]
+    data_dir = Path(args[0])
     countries, states = load(data_dir)
     shapes = carve(to_view(build_lonlat(countries, states)))
 
@@ -401,8 +541,10 @@ def main():
     print(f'{target.name}: {len(shapes)} territories, {points} points, {target.stat().st_size // 1024} KiB, '
           f'{len(routes)} sea routes: {" ".join(a + "-" + b for a, b, _ in routes)}')
 
-    if len(sys.argv) > 2:
-        preview(Path(sys.argv[2]), shapes, routes, continent_of)
+    if raster_dir is not None:
+        textures(shapes, raster_dir)
+    if len(args) > 1:
+        preview(Path(args[1]), shapes, routes, continent_of)
 
 
 def preview(target, shapes, routes, continent_of):
