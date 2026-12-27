@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient, isApiError } from '@/lib/api';
 import { useStompTopic } from '@/hooks/useStompTopic';
@@ -21,11 +21,16 @@ function isTerminalError(err: unknown): boolean {
  */
 export function useMatch(matchId: string | undefined) {
   const queryClient = useQueryClient();
+  /** Newest move of the snapshot in the cache: the next fetch only asks for what came after. */
+  const movesAfter = () =>
+    queryClient.getQueryData<GameStateSnapshot>(['match', matchId])?.lastMoveSeq;
 
   const query = useQuery<GameStateSnapshot>({
     queryKey: ['match', matchId],
     queryFn: async () => {
-      const { data } = await apiClient.get<GameStateSnapshot>(`/matches/${matchId}`);
+      const { data } = await apiClient.get<GameStateSnapshot>(`/matches/${matchId}`, {
+        params: { movesAfter: movesAfter() },
+      });
       return data;
     },
     enabled: !!matchId,
@@ -38,9 +43,27 @@ export function useMatch(matchId: string | undefined) {
     staleTime: 0,
   });
 
-  useStompTopic(matchId ? `/topic/matches/${matchId}` : null, () => {
-    void queryClient.invalidateQueries({ queryKey: ['match', matchId] });
-  });
+  // Bots send several events a second. One fetch at a time, and another one after it when
+  // something happened meanwhile: restarting the fetch on every event would never finish it.
+  const fetching = useRef(false);
+  const again = useRef(false);
+  const catchUp = useCallback(async () => {
+    if (fetching.current) {
+      again.current = true;
+      return;
+    }
+    fetching.current = true;
+    try {
+      do {
+        // A poll already on its way left before this event.
+        again.current = queryClient.isFetching({ queryKey: ['match', matchId] }) > 0;
+        await queryClient.refetchQueries({ queryKey: ['match', matchId] }, { cancelRefetch: false });
+      } while (again.current);
+    } finally {
+      fetching.current = false;
+    }
+  }, [queryClient, matchId]);
+  useStompTopic(matchId ? `/topic/matches/${matchId}` : null, () => void catchUp());
 
   const applySnapshot = useCallback(
     (snapshot: GameStateSnapshot) => {

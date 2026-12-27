@@ -84,7 +84,7 @@ class BotsOnlyMatchTest {
         assertThat(roomRepository.findById(roomId).orElseThrow().getStatus()).isEqualTo(RoomStatus.CLOSED);
 
         // The final map stays available, and a finished match takes no more commands.
-        assertThat(matchService.getSnapshot(matchId, UUID.randomUUID()).status()).isEqualTo(MatchStatus.FINISHED);
+        assertThat(matchService.getSnapshot(matchId, UUID.randomUUID(), null).status()).isEqualTo(MatchStatus.FINISHED);
         assertThat(roomService.getRoom(roomId, host.getId()).activeMatchId()).isEqualTo(matchId);
     }
 
@@ -152,11 +152,11 @@ class BotsOnlyMatchTest {
         UUID lostMatchId = UUID.randomUUID();
         matchStore.create(lostMatchId, roomId, ana.getId(), "ADD");
 
-        assertThatThrownBy(() -> matchService.getSnapshot(lostMatchId, ana.getId()))
+        assertThatThrownBy(() -> matchService.getSnapshot(lostMatchId, ana.getId(), null))
             .isInstanceOf(MatchLostException.class);
         assertThatThrownBy(() -> matchService.endPhase(lostMatchId, ana.getId()))
             .isInstanceOf(MatchLostException.class);
-        assertThatThrownBy(() -> matchService.getSnapshot(UUID.randomUUID(), ana.getId()))
+        assertThatThrownBy(() -> matchService.getSnapshot(UUID.randomUUID(), ana.getId(), null))
             .isInstanceOf(NotFoundException.class);
 
         matchStore.abandonInterruptedMatches();
@@ -168,10 +168,10 @@ class BotsOnlyMatchTest {
 
     private GameStateSnapshot awaitFinished(UUID matchId) throws InterruptedException {
         long deadline = System.currentTimeMillis() + MATCH_DEADLINE_MS;
-        GameStateSnapshot snapshot = matchService.getSnapshot(matchId, null);
+        GameStateSnapshot snapshot = matchService.getSnapshot(matchId, null, null);
         while (snapshot.status() != MatchStatus.FINISHED && System.currentTimeMillis() < deadline) {
             Thread.sleep(100);
-            snapshot = matchService.getSnapshot(matchId, null);
+            snapshot = matchService.getSnapshot(matchId, null, null);
         }
         return snapshot;
     }

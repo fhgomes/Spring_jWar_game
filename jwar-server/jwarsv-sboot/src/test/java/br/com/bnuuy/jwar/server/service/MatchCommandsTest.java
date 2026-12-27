@@ -12,17 +12,23 @@ import br.com.bnuuy.jwar.core.game.ClassicGame;
 import br.com.bnuuy.jwar.core.game.domain.ClassicGameContinent;
 import br.com.bnuuy.jwar.core.game.domain.ClassicGameCountry;
 import br.com.bnuuy.jwar.core.game.domain.ClassicGamePlayer;
+import br.com.bnuuy.jwar.core.game.map.CountriesBordersUtil;
+import br.com.bnuuy.jwar.core.game.map.EClassicCountries;
 import br.com.bnuuy.jwar.core.game.map.EClassicCountryCard;
 import br.com.bnuuy.jwar.core.game.utils.ClassicGameDist;
 import br.com.bnuuy.jwar.server.api.mapper.GameStateMapper;
 import br.com.bnuuy.jwar.server.dto.GameEventType;
 import br.com.bnuuy.jwar.server.dto.GameStateSnapshot;
 import br.com.bnuuy.jwar.server.dto.MatchLogEntry;
+import br.com.bnuuy.jwar.server.dto.MatchMove;
+import br.com.bnuuy.jwar.server.dto.MatchMove.CountryChange;
+import br.com.bnuuy.jwar.server.dto.PendingConquestSnapshot;
 import br.com.bnuuy.jwar.server.exception.BadRequestException;
 import br.com.bnuuy.jwar.server.service.MatchSession.PlayerInfo;
 import br.com.bnuuy.jwar.server.ws.GameEventPublisher;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -162,6 +168,94 @@ class MatchCommandsTest {
             int anywhere = game.getPlayer(seq).getOwnedCountries().get(0).getCountry().getCode();
             commands.placeTroops(session, seq, anywhere, free);
         }
+    }
+
+    @Test
+    @DisplayName("a conquest shows up in the snapshot until the player says how many armies go in, and the history tells it")
+    void conquestWaitsForTheChoice() {
+        for (int turn = 0; turn < 3; turn++) {
+            int playing = game.getCurrentPlayer();
+            placeEverything(playing);
+            commands.endPhase(session, playing);
+        }
+        int seq = game.getCurrentPlayer();
+        placeEverything(seq);
+        commands.endPhase(session, seq);
+        ClassicGameCountry[] front = frontOf(seq);
+        int source = front[0].getCountry().getCode();
+        int target = front[1].getCountry().getCode();
+        front[0].addTroops(300);
+        int guard = 0;
+        while (front[1].getOwnerCode() != seq && guard++ < 100) {
+            commands.attack(session, seq, source, target);
+        }
+
+        assertThat(mapper.toSnapshot(session, null).pendingConquest())
+            .isEqualTo(new PendingConquestSnapshot(source, target, 2));
+        assertThatThrownBy(() -> commands.endPhase(session, seq)).isInstanceOf(GameRulesException.class);
+
+        commands.occupyConquest(session, seq, 2);
+
+        assertThat(mapper.toSnapshot(session, null).pendingConquest()).isNull();
+        assertThat(front[1].getTroopsCount()).isEqualTo(3);
+        assertThat(session.logEntries().get(session.logEntries().size() - 1).text()).isEqualTo(
+            session.nameOf(seq) + " levou mais 2 exércitos para " + front[1].getCountry().getName() + ".");
+    }
+
+    @Test
+    @DisplayName("the moves, applied in order to an older board, give the board of now")
+    void movesReplayTheBoard() {
+        while (game.getRound() == 1) {
+            int playing = game.getCurrentPlayer();
+            placeEverything(playing);
+            commands.endPhase(session, playing);
+        }
+        int seq = game.getCurrentPlayer();
+        placeEverything(seq);
+        commands.endPhase(session, seq);
+        ClassicGameCountry[] front = frontOf(seq);
+        // Not a move: the board to start from has these armies already.
+        long known = session.getLastMoveSeq();
+        front[0].addTroops(300);
+        Map<Integer, CountryChange> board = session.board();
+        int source = front[0].getCountry().getCode();
+        int target = front[1].getCountry().getCode();
+        int guard = 0;
+        while (front[1].getOwnerCode() != seq && guard++ < 100) {
+            commands.attack(session, seq, source, target);
+        }
+        commands.occupyConquest(session, seq, 1);
+        commands.endPhase(session, seq);
+        commands.moveTroops(session, seq, source, target, 4);
+
+        GameStateSnapshot snapshot = mapper.toSnapshot(session, null, known);
+        List<MatchMove> moves = snapshot.moves();
+        for (MatchMove move : moves) {
+            for (CountryChange change : move.changes()) {
+                board.put(change.code(), change);
+            }
+        }
+
+        assertThat(board).isEqualTo(session.board());
+        assertThat(moves).extracting(MatchMove::userId).containsOnly(session.userIdOf(seq));
+        assertThat(moves.get(0).type()).isEqualTo(MatchMove.Type.ATTACK);
+        assertThat(moves.get(0).attack().attackers()).hasSize(3);
+        assertThat(moves).extracting(MatchMove::type)
+            .endsWith(MatchMove.Type.OCCUPY, MatchMove.Type.MOVE);
+        assertThat(snapshot.lastMoveSeq()).isEqualTo(moves.get(moves.size() - 1).seq());
+        assertThat(mapper.toSnapshot(session, null).moves()).isEmpty();
+    }
+
+    /** An own territory and a neighbour of it held by somebody else: {own, enemy}. */
+    private ClassicGameCountry[] frontOf(int seq) {
+        for (ClassicGameCountry own : game.getPlayer(seq).getOwnedCountries()) {
+            for (EClassicCountries border : CountriesBordersUtil.getBorders(own.getCountry())) {
+                if (game.getCountry(border.getCode()).getOwnerCode() != seq) {
+                    return new ClassicGameCountry[] {own, game.getCountry(border.getCode())};
+                }
+            }
+        }
+        throw new AssertionError("no border with an enemy");
     }
 
     @Test

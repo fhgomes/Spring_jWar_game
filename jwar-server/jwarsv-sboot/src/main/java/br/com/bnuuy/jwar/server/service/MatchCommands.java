@@ -9,13 +9,18 @@ import br.com.bnuuy.jwar.core.game.ClassicGamePActions;
 import br.com.bnuuy.jwar.core.game.domain.AttackResultVO;
 import br.com.bnuuy.jwar.core.game.domain.ClassicGameCountry;
 import br.com.bnuuy.jwar.core.game.domain.ClassicGamePlayer;
+import br.com.bnuuy.jwar.core.game.domain.PendingConquestVO;
 import br.com.bnuuy.jwar.server.api.mapper.GameStateMapper;
 import br.com.bnuuy.jwar.server.dto.GameEventType;
 import br.com.bnuuy.jwar.server.dto.GameStateSnapshot;
+import br.com.bnuuy.jwar.server.dto.MatchMove;
+import br.com.bnuuy.jwar.server.dto.MatchMove.CountryChange;
 import br.com.bnuuy.jwar.server.exception.BadRequestException;
+import br.com.bnuuy.jwar.server.service.MatchSession.Play;
 import br.com.bnuuy.jwar.server.ws.GameEventPublisher;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -43,7 +48,7 @@ public class MatchCommands {
             new ClassicGamePActions(game).placeTroops(seq, qty, countryCode);
             session.logPlacement(seq, game.requireCountry(countryCode), qty);
             return null;
-        });
+        }, done -> new Play(MatchMove.Type.PLACE, null, countryCode, qty, null));
     }
 
     public AttackResultVO attack(MatchSession session, int seq, int srcCountryCode, int tgtCountryCode) {
@@ -66,7 +71,22 @@ public class MatchCommands {
                     + session.nameOf(seq) + ".");
             }
             return result;
-        });
+        }, result -> new Play(MatchMove.Type.ATTACK, srcCountryCode, tgtCountryCode, null,
+            gameStateMapper.toAttackResult(result)));
+    }
+
+    /** Sends {@code extra} more armies after the first one into the territory just conquered. */
+    public void occupyConquest(MatchSession session, int seq, int extra) {
+        run(session, seq, GameEventType.TROOPS_MOVED, game -> {
+            PendingConquestVO conquest = game.getPendingConquest();
+            new ClassicGamePActions(game).occupyConquest(seq, extra);
+            if (extra > 0) {
+                session.log(session.nameOf(seq) + " levou mais " + armies(extra) + " para "
+                    + game.requireCountry(conquest.tgtCountry()).getCountry().getName() + ".");
+            }
+            return conquest;
+        }, conquest -> extra == 0 ? null
+            : new Play(MatchMove.Type.OCCUPY, conquest.srcCountry(), conquest.tgtCountry(), extra, null));
     }
 
     public void moveTroops(MatchSession session, int seq, int srcCountryCode, int tgtCountryCode, int qty) {
@@ -76,7 +96,7 @@ public class MatchCommands {
                 + " de " + game.requireCountry(srcCountryCode).getCountry().getName()
                 + " para " + game.requireCountry(tgtCountryCode).getCountry().getName() + ".");
             return null;
-        });
+        }, done -> new Play(MatchMove.Type.MOVE, srcCountryCode, tgtCountryCode, qty, null));
     }
 
     /** @return the armies received for the exchange */
@@ -85,7 +105,7 @@ public class MatchCommands {
             int troops = new ClassicGamePActions(game).exchangeCards(seq, cardCodes);
             session.log(session.nameOf(seq) + " trocou 3 cartas por " + armies(troops) + ".");
             return troops;
-        });
+        }, troops -> new Play(MatchMove.Type.EXCHANGE, null, null, troops, null));
     }
 
     public void endPhase(MatchSession session, int seq) {
@@ -107,7 +127,7 @@ public class MatchCommands {
                 default -> actions.endCurrentTurnMovePhase(seq);
             }
             return null;
-        });
+        }, done -> null);
     }
 
     /**
@@ -119,10 +139,12 @@ public class MatchCommands {
             game.turnToNextPlayer();
             session.log(session.nameOf(seq) + " passou a vez.");
             return null;
-        });
+        }, done -> null);
     }
 
-    private <T> T run(MatchSession session, int seq, GameEventType eventType, Function<ClassicGame, T> command) {
+    /** @param play what to tell the other screens about the result of the command; null for nothing */
+    private <T> T run(MatchSession session, int seq, GameEventType eventType, Function<ClassicGame, T> command,
+                      Function<T, Play> play) {
         session.getLock().lock();
         try {
             ClassicGame game = session.getGame();
@@ -134,8 +156,13 @@ public class MatchCommands {
             }
             int playerBefore = game.getCurrentPlayer();
             int roundBefore = game.getRound();
+            Map<Integer, CountryChange> boardBefore = session.board();
 
             T result = command.apply(game);
+            Play played = play.apply(result);
+            if (played != null) {
+                session.recordMove(played, seq, roundBefore, boardBefore);
+            }
 
             boolean turnChanged = game.getCurrentPlayer() != playerBefore || game.getRound() != roundBefore;
             afterCommand(session, turnChanged ? GameEventType.TURN_CHANGED : eventType, turnChanged);

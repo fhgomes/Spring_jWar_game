@@ -1,8 +1,9 @@
 import { useTranslation } from 'react-i18next';
-import { ArrowLeft, Bot, Layers } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Bot, Layers } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
 import { armyHex } from '@/types/game';
+import { PhaseSteps } from './PhaseSteps';
 import type { GameStateSnapshot, PlayerSnapshot } from '@/types/api';
 
 interface Props {
@@ -18,6 +19,8 @@ interface Props {
   endingPhase: boolean;
   busy: boolean;
   onEndPhase(): void;
+  /** The button was tapped while "end phase" is refused: say why. */
+  onEndPhaseBlocked(reason: string): void;
   onBack(): void;
   /** Opens the objective/cards drawer. Omit when they are always visible. */
   onOpenDrawer?(): void;
@@ -39,6 +42,7 @@ export function MatchHud({
   endingPhase,
   busy,
   onEndPhase,
+  onEndPhaseBlocked,
   onBack,
   onOpenDrawer,
   drawerAlert,
@@ -46,11 +50,16 @@ export function MatchHud({
   const { t } = useTranslation();
   const finished = snapshot.status === 'FINISHED';
   const phase = snapshot.currentPhase;
+  const troopsLeft = snapshot.troopsToDeploy ?? 0;
   const cardCount = snapshot.myCards?.length ?? 0;
 
   // Ending ADD in the first round, or MOVE in any round, passes the turn.
   const passesTurn = phase === 'MOVE' || (phase === 'ADD' && snapshot.round <= 1);
-  const endLabel = passesTurn ? t('match.end_turn') : t('match.end_phase');
+  const showsTroops = isMyTurn && phase === 'ADD' && snapshot.troopsToDeploy != null;
+  // The button says where it leads, not just that something ends.
+  const endLabel = passesTurn
+    ? t('match.end_turn')
+    : t(phase === 'ADD' ? 'match.go_attack' : 'match.go_move');
 
   // The phase pill already says the match is over; this one says who won.
   const turnText = finished
@@ -68,29 +77,36 @@ export function MatchHud({
         compact && 'order-last basis-full pl-1',
       )}
     >
-      <span
-        data-testid="hud-phase"
-        data-phase={phase}
-        className="shrink-0 rounded-md bg-table-700 px-2 py-0.5 font-semibold text-army-white"
-      >
-        {finished ? t('match.match_ended') : t(`phases.${phase}`)}
-      </span>
-      <span className="shrink-0 text-xs text-table-200" data-testid="hud-round">
-        {t('match.round', { count: snapshot.round })}
-      </span>
-      {isMyTurn && phase === 'ADD' && snapshot.troopsToDeploy != null && (
+      {finished ? (
+        <span
+          data-testid="hud-phase"
+          data-phase={phase}
+          className="shrink-0 rounded-md bg-table-700 px-2 py-0.5 font-semibold text-army-white"
+        >
+          {t('match.match_ended')}
+        </span>
+      ) : (
+        <PhaseSteps phase={phase} round={snapshot.round} />
+      )}
+      {/* On a phone the armies to place need this room; the banner of the turn tells the round. */}
+      {!(compact && showsTroops) && (
+        <span className="shrink-0 text-xs text-table-200" data-testid="hud-round">
+          {t('match.round', { count: snapshot.round })}
+        </span>
+      )}
+      {showsTroops && (
         <span
           className={cn(
             'shrink-0 rounded-md px-2 py-0.5 font-semibold',
-            snapshot.troopsToDeploy > 0
+            troopsLeft > 0
               ? 'bg-army-yellow text-table-950'
               : 'bg-table-700 text-table-100',
           )}
         >
           <span data-testid="hud-troops" className="tabular-nums">
-            {snapshot.troopsToDeploy}
+            {troopsLeft}
           </span>{' '}
-          {t('match.troops_left', { count: snapshot.troopsToDeploy })}
+          {t('match.troops_left', { count: troopsLeft })}
         </span>
       )}
     </div>
@@ -99,7 +115,7 @@ export function MatchHud({
   return (
     <header
       data-testid="hud"
-      className="z-20 flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-table-700 bg-table-950 px-2 py-1.5"
+      className="z-20 flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-table-700 bg-table-950 px-3 py-1.5"
     >
       <button
         type="button"
@@ -156,14 +172,18 @@ export function MatchHud({
             <span className="tabular-nums">{cardCount}</span>
           </button>
         )}
-        {isPlayer && !finished && (
+        {isMyTurn && (
           <Button
             data-testid="end-phase"
-            onClick={onEndPhase}
-            disabled={!isMyTurn || !!endPhaseBlockedReason || busy}
+            onClick={() =>
+              endPhaseBlockedReason ? onEndPhaseBlocked(endPhaseBlockedReason) : onEndPhase()
+            }
+            disabled={busy}
+            aria-disabled={busy || !!endPhaseBlockedReason || undefined}
             loading={endingPhase}
             title={endPhaseBlockedReason ?? undefined}
-            className="shrink-0 px-3"
+            className={cn('shrink-0 px-3', endPhaseBlockedReason && 'opacity-50')}
+            rightIcon={<ArrowRight className="h-4 w-4" aria-hidden="true" />}
           >
             {endLabel}
           </Button>

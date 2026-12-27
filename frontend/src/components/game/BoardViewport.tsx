@@ -12,6 +12,21 @@ const MIN_COMFORT_SCALE = 0.6;
 const MAX_DEFAULT_SCALE = 0.9;
 const MAX_SCALE = 1.6;
 const ZOOM_STEP = 1.25;
+/** How close to the edge of the view (CSS px) a followed point may be. */
+const FOLLOW_MARGIN = 56;
+
+/**
+ * Open sea around the board (CSS px): the edges scroll clear of the bars, of the screen
+ * border and of the column of buttons on the right.
+ */
+interface Margin {
+  x: number;
+  y: number;
+}
+const MARGIN: Margin = { x: 56, y: 28 };
+/** Whole board on a phone lying down: every pixel goes to the map. */
+const TIGHT_MARGIN: Margin = { x: 10, y: 8 };
+const SEA = 'linear-gradient(#14508a, #0f4379 55%, #0b3360)';
 
 interface Size {
   width: number;
@@ -22,8 +37,10 @@ interface Size {
  * Scale at which the whole board fits the container — a hair under the exact
  * ratio, so rounding never leaves a one-pixel scrollbar.
  */
-function fitScale(size: Size): number {
-  return Math.min(size.width / VIEWBOX.width, size.height / VIEWBOX.height) * 0.998;
+function fitScale(size: Size, margin: Margin): number {
+  const width = Math.max(1, size.width - 2 * margin.x);
+  const height = Math.max(1, size.height - 2 * margin.y);
+  return Math.min(width / VIEWBOX.width, height / VIEWBOX.height) * 0.998;
 }
 
 /**
@@ -31,8 +48,8 @@ function fitScale(size: Size): number {
  * (desktop, tablets); otherwise fill the longer axis of the container, so a
  * phone only has to pan along one axis, within comfortable bounds.
  */
-function defaultScale(size: Size): number {
-  const fit = fitScale(size);
+function defaultScale(size: Size, margin: Margin): number {
+  const fit = fitScale(size, margin);
   if (fit >= MIN_COMFORT_SCALE) return Math.min(fit, 1.2);
   const fill = Math.max(size.width / VIEWBOX.width, size.height / VIEWBOX.height);
   return clamp(fill, MIN_COMFORT_SCALE, MAX_DEFAULT_SCALE);
@@ -48,6 +65,13 @@ interface Props {
    */
   top?: ReactNode;
   bottom?: ReactNode;
+  /**
+   * Board points where something is happening. They are brought into view when they are out
+   * of it; when there is nothing left to follow, the view goes back to where it was.
+   */
+  follow?: { x: number; y: number }[] | null;
+  /** Opens with the whole board in view, however small, instead of at a scale made for tapping. */
+  startWhole?: boolean;
 }
 
 interface Insets {
@@ -62,7 +86,7 @@ const NO_INSETS: Insets = { top: 0, bottom: 0 };
  * scrolling on both axes (`touch-action: pan-x pan-y`, so a tap is still a
  * click); zooming is done with the −/+ and "fit" buttons.
  */
-export function BoardViewport({ children, initialFocus, top, bottom }: Props) {
+export function BoardViewport({ children, initialFocus, top, bottom, follow, startWhole = false }: Props) {
   const { t } = useTranslation();
   const scrollerRef = useRef<HTMLDivElement>(null);
   const topRef = useRef<HTMLDivElement>(null);
@@ -111,22 +135,34 @@ export function BoardViewport({ children, initialFocus, top, bottom }: Props) {
 
   const toggleFullscreen = () => {
     // Refused by the browser (no permission, not supported): the game goes on as it is.
-    if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
-    else void document.documentElement.requestFullscreen().catch(() => undefined);
+    if (document.fullscreenElement) {
+      void document.exitFullscreen().catch(() => undefined);
+      return;
+    }
+    // The board is wide: lying down, a phone shows all of it. Browsers only let a page turn
+    // the screen while it is in full screen, and give it back when it leaves.
+    const orientation = screen.orientation as
+      | (ScreenOrientation & { lock?: (to: 'landscape') => Promise<void> })
+      | undefined;
+    void document.documentElement
+      .requestFullscreen()
+      .then(() => orientation?.lock?.('landscape'))
+      .catch(() => undefined);
   };
 
-  const fit = size ? fitScale(size) : 1;
+  const margin = startWhole ? TIGHT_MARGIN : MARGIN;
+  const fit = size ? fitScale(size, margin) : 1;
   const minScale = Math.min(fit, MIN_COMFORT_SCALE);
-  const scale = size ? clamp(userScale ?? defaultScale(size), minScale, MAX_SCALE) : 1;
+  const scale = size ? clamp(userScale ?? (startWhole ? fit : defaultScale(size, margin)), minScale, MAX_SCALE) : 1;
 
   const centreOn = useCallback((point: { x: number; y: number }, atScale: number) => {
     const el = scrollerRef.current;
     if (!el) return;
     // The middle of the view is the middle of what the bars leave uncovered.
     const clear = el.clientHeight - insetsRef.current.top - insetsRef.current.bottom;
-    el.scrollLeft = point.x * atScale - el.clientWidth / 2;
-    el.scrollTop = point.y * atScale - clear / 2;
-  }, []);
+    el.scrollLeft = margin.x + point.x * atScale - el.clientWidth / 2;
+    el.scrollTop = margin.y + point.y * atScale - clear / 2;
+  }, [margin]);
 
   // First layout: centre on the viewer's territories (or the middle of the board).
   useLayoutEffect(() => {
@@ -151,13 +187,69 @@ export function BoardViewport({ children, initialFocus, top, bottom }: Props) {
     pendingCentre.current = null;
   }, [scale, centreOn]);
 
+  // Follow the moves of the others, unless the player took hold of the map meanwhile.
+  const home = useRef<{ left: number; top: number } | null>(null);
+  const heldByHand = useRef(false);
+  /** On the way back to where the view was, until about this time. */
+  const goingHome = useRef<{ left: number; top: number; until: number } | null>(null);
+  useEffect(() => {
+    const el = scrollerRef.current;
+    if (!el || !didInitialCentre.current) return;
+    if (!follow) {
+      if (home.current && !heldByHand.current) {
+        goingHome.current = { ...home.current, until: performance.now() + 700 };
+      }
+      if (goingHome.current && performance.now() < goingHome.current.until) {
+        const { left, top: y } = goingHome.current;
+        el.scrollTo({ left, top: y, behavior: 'smooth' });
+      }
+      home.current = null;
+      heldByHand.current = false;
+      return;
+    }
+    goingHome.current = null;
+    home.current ??= { left: el.scrollLeft, top: el.scrollTop };
+    // Something with no place on the board (an exchange of cards) moves nothing.
+    if (heldByHand.current || follow.length === 0) return;
+    const clear = el.clientHeight - insetsRef.current.top - insetsRef.current.bottom;
+    const inView = (p: { x: number; y: number }) => {
+      const x = margin.x + p.x * scale - el.scrollLeft;
+      const y = margin.y + p.y * scale - el.scrollTop;
+      return x > FOLLOW_MARGIN && x < el.clientWidth - FOLLOW_MARGIN && y > FOLLOW_MARGIN && y < clear - FOLLOW_MARGIN;
+    };
+    if (follow.every(inView)) return;
+    // Both ends of the move when they fit together, otherwise where it arrives.
+    const xs = follow.map((p) => p.x);
+    const ys = follow.map((p) => p.y);
+    const fits =
+      (Math.max(...xs) - Math.min(...xs)) * scale < el.clientWidth - 2 * FOLLOW_MARGIN &&
+      (Math.max(...ys) - Math.min(...ys)) * scale < clear - 2 * FOLLOW_MARGIN;
+    const arrival = follow[follow.length - 1];
+    const x = fits ? (Math.max(...xs) + Math.min(...xs)) / 2 : arrival.x;
+    const y = fits ? (Math.max(...ys) + Math.min(...ys)) / 2 : arrival.y;
+    el.scrollTo({
+      left: margin.x + x * scale - el.clientWidth / 2,
+      top: margin.y + y * scale - clear / 2,
+      behavior: 'smooth',
+    });
+    // The bar at the bottom changes height together with the first move and with the end of the
+    // last one, and that stops a scroll on its way: start it again. A zoom, on the other hand,
+    // keeps its own centre.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [follow, insets.bottom]);
+
+  const holdByHand = () => {
+    if (home.current) heldByHand.current = true;
+    goingHome.current = null;
+  };
+
   const zoomTo = (next: number) => {
     const el = scrollerRef.current;
     if (!el || !size) return;
     const clear = el.clientHeight - insetsRef.current.top - insetsRef.current.bottom;
     pendingCentre.current = {
-      x: (el.scrollLeft + el.clientWidth / 2) / scale,
-      y: (el.scrollTop + clear / 2) / scale,
+      x: (el.scrollLeft + el.clientWidth / 2 - margin.x) / scale,
+      y: (el.scrollTop + clear / 2 - margin.y) / scale,
     };
     setUserScale(clamp(next, minScale, MAX_SCALE));
   };
@@ -170,11 +262,19 @@ export function BoardViewport({ children, initialFocus, top, bottom }: Props) {
         ref={scrollerRef}
         data-testid="board-scroller"
         data-scale={scale.toFixed(3)}
-        className="absolute inset-0 flex overflow-auto overscroll-contain"
+        className="absolute inset-0 flex overflow-auto overscroll-contain bg-[#0f4379]"
+        onTouchMove={holdByHand}
+        onWheel={holdByHand}
         style={{ touchAction: 'pan-x pan-y', WebkitOverflowScrolling: 'touch' }}
       >
-        <div className="m-auto shrink-0" style={{ paddingTop: insets.top, paddingBottom: insets.bottom }}>
-          <div style={{ width: VIEWBOX.width * scale, height: VIEWBOX.height * scale }}>{size && children}</div>
+        <div
+          className="m-auto shrink-0"
+          style={{
+            padding: `${insets.top + margin.y}px ${margin.x}px ${insets.bottom + margin.y}px`,
+            background: SEA,
+          }}
+        >
+          <div className="relative" style={{ width: VIEWBOX.width * scale, height: VIEWBOX.height * scale }}>{size && children}</div>
         </div>
       </div>
 
@@ -226,7 +326,7 @@ export function BoardViewport({ children, initialFocus, top, bottom }: Props) {
           testId="zoom-fit"
           label={atFit ? t('match.zoom_default') : t('match.zoom_fit')}
           // Toggles between "whole map" and the comfortable default.
-          onClick={() => zoomTo(atFit && size ? defaultScale(size) : fit)}
+          onClick={() => zoomTo(atFit && size ? Math.max(defaultScale(size, margin), MIN_COMFORT_SCALE) : fit)}
         >
           <Maximize2 className="h-5 w-5" aria-hidden="true" />
         </ZoomButton>

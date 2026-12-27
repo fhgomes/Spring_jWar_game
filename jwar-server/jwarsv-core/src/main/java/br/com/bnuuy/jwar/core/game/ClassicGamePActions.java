@@ -12,6 +12,7 @@ import static br.com.bnuuy.jwar.core.game.utils.ClassicGameValidator.isMovePhase
 import static br.com.bnuuy.jwar.core.game.utils.ClassicGameValidator.isMyTurn;
 import static br.com.bnuuy.jwar.core.game.utils.ClassicGameValidator.isNotFirstRound;
 import static br.com.bnuuy.jwar.core.game.utils.ClassicGameValidator.isPositiveQuantity;
+import static br.com.bnuuy.jwar.core.game.utils.ClassicGameValidator.noConquestPending;
 import static br.com.bnuuy.jwar.core.game.utils.ClassicGameValidator.playerHasAvailableTroopsToAdd;
 import static java.lang.String.format;
 
@@ -20,6 +21,7 @@ import br.com.bnuuy.jwar.core.game.domain.AttackResultVO;
 import br.com.bnuuy.jwar.core.game.domain.ClassicGameContinent;
 import br.com.bnuuy.jwar.core.game.domain.ClassicGameCountry;
 import br.com.bnuuy.jwar.core.game.domain.ClassicGamePlayer;
+import br.com.bnuuy.jwar.core.game.domain.PendingConquestVO;
 import br.com.bnuuy.jwar.core.game.map.CountriesBordersUtil;
 import br.com.bnuuy.jwar.core.game.utils.ExchangeCardsEvaluator;
 import java.util.Arrays;
@@ -45,6 +47,7 @@ public class ClassicGamePActions {
 		isMyTurnInProgress(srcPlayer);
 		isNotFirstRound(classicGame.isFirstRound());
 		isAttackPhase(classicGame.getTurnPhase());
+		noConquestPending(classicGame);
 
 		ClassicGameCountry srcCountry = classicGame.requireCountry(srcCountryId);
 		isCountryOwner(srcPlayer, srcCountry);
@@ -64,7 +67,29 @@ public class ClassicGamePActions {
 	public void endCurrentTurnAttackPhase(int srcPlayer) {
 		isMyTurnInProgress(srcPlayer);
 		isAttackPhase(classicGame.getTurnPhase());
+		noConquestPending(classicGame);
 		classicGame.endTurnAttackPhase();
+	}
+
+	/**
+	 * Says how many more armies follow the first one into the territory just conquered
+	 * (Manual §7). Nothing else can be done in the turn before this.
+	 *
+	 * @param extraTroops from 0 (only the occupation army stays there) to the maximum of
+	 *                    {@link ClassicGame#getPendingConquest()}
+	 * @throws GameRulesException if there is no conquest to occupy or the number is out of range
+	 */
+	public void occupyConquest(int srcPlayer, int extraTroops) {
+		isMyTurnInProgress(srcPlayer);
+		PendingConquestVO conquest = classicGame.getPendingConquest();
+		if (conquest == null) {
+			throw new GameRulesException("Não há território recém-conquistado esperando exércitos");
+		}
+		if (extraTroops < 0 || extraTroops > conquest.maxExtra()) {
+			throw new GameRulesException(format(
+				"Só dá para levar de 0 a %d exército(s) a mais para o território conquistado", conquest.maxExtra()));
+		}
+		classicGame.occupyConquest(extraTroops);
 	}
 
 	/**

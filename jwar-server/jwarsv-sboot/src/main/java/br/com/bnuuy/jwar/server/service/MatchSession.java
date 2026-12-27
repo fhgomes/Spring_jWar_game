@@ -5,7 +5,10 @@ import br.com.bnuuy.jwar.core.game.bot.BotAction;
 import br.com.bnuuy.jwar.core.game.bot.ClassicGameBot;
 import br.com.bnuuy.jwar.core.game.bot.EBotLevel;
 import br.com.bnuuy.jwar.core.game.domain.ClassicGameCountry;
+import br.com.bnuuy.jwar.server.dto.AttackResultDto;
 import br.com.bnuuy.jwar.server.dto.MatchLogEntry;
+import br.com.bnuuy.jwar.server.dto.MatchMove;
+import br.com.bnuuy.jwar.server.dto.MatchMove.CountryChange;
 import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -28,10 +31,16 @@ import lombok.Getter;
 public class MatchSession {
 
     static final int LOG_CAPACITY = 40;
+    /** A few turns of moves: a screen further behind than this just takes the board as it is. */
+    static final int MOVES_CAPACITY = 200;
 
     /** Who plays at a position. Captured when the match starts, so no database is needed to show a match. */
     /** {@code botLevel} is how well a bot plays; null for a person. */
     public record PlayerInfo(int seq, UUID userId, String displayName, boolean bot, EBotLevel botLevel) {}
+
+    /** What a command did, for {@link #recordMove}. What does not apply is null. */
+    public record Play(MatchMove.Type type, Integer srcCountry, Integer tgtCountry, Integer qty,
+                       AttackResultDto attack) {}
 
     @Getter
     private final UUID matchId;
@@ -45,6 +54,9 @@ public class MatchSession {
     private final Map<Integer, PlayerInfo> playersBySeq = new LinkedHashMap<>();
     private final Deque<MatchLogEntry> log = new ArrayDeque<>();
     private long logSeq;
+    private final Deque<MatchMove> moves = new ArrayDeque<>();
+    @Getter
+    private long lastMoveSeq;
 
     // Last placement written to the log, to turn "1 army on X" repeated ten times into one line.
     private long placementLogSeq = -1;
@@ -127,6 +139,34 @@ public class MatchSession {
 
     public List<MatchLogEntry> logEntries() {
         return new ArrayList<>(log);
+    }
+
+    /* ----- moves, for the screens to replay ----- */
+
+    /** Owner and armies of every country right now, by country code. */
+    public Map<Integer, CountryChange> board() {
+        Map<Integer, CountryChange> board = new LinkedHashMap<>();
+        for (ClassicGameCountry country : game.getCountries()) {
+            int code = country.getCountry().getCode();
+            board.put(code, new CountryChange(code, userIdOf(country.getOwnerCode()), country.getTroopsCount()));
+        }
+        return board;
+    }
+
+    /** Writes down a move that was just made; {@code before} is the {@link #board()} from before it. */
+    public void recordMove(Play play, int playerSeq, int round, Map<Integer, CountryChange> before) {
+        List<CountryChange> changes = board().values().stream()
+            .filter(now -> !now.equals(before.get(now.code())))
+            .toList();
+        moves.addLast(new MatchMove(++lastMoveSeq, play.type(), userIdOf(playerSeq), round,
+            play.srcCountry(), play.tgtCountry(), play.qty(), play.attack(), logSeq, changes));
+        while (moves.size() > MOVES_CAPACITY) {
+            moves.removeFirst();
+        }
+    }
+
+    public List<MatchMove> movesAfter(long seq) {
+        return moves.stream().filter(move -> move.seq() > seq).toList();
     }
 
     public static String armies(int qty) {

@@ -72,6 +72,58 @@ html {
   animation: territory-march 1.2s linear infinite;
 }
 
+/*
+ * The move of another player, over the board (MoveOverlay). Each one plays once, on a small
+ * layer of its own (`will-change`): without it, every frame repaints the map underneath.
+ */
+.replay-layer {
+  will-change: transform;
+}
+@keyframes replay-flash {
+  0%,
+  50%,
+  100% {
+    opacity: 0;
+  }
+  20%,
+  70% {
+    opacity: 1;
+  }
+}
+.replay-flash {
+  opacity: 0;
+  animation: replay-flash 0.7s ease-in-out;
+  will-change: opacity;
+}
+@keyframes replay-pop {
+  from {
+    transform: translate(-50%, 20%) scale(0.4);
+  }
+}
+.replay-pop {
+  transform: translate(-50%, -50%);
+  animation: replay-pop 0.2s ease-out;
+  will-change: transform;
+}
+@keyframes replay-arrow {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+.replay-arrow {
+  stroke-dasharray: 1;
+  animation: replay-arrow 0.3s ease-out;
+}
+@keyframes replay-head {
+  0%,
+  80% {
+    opacity: 0;
+  }
+}
+.replay-head {
+  animation: replay-head 0.3s linear;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

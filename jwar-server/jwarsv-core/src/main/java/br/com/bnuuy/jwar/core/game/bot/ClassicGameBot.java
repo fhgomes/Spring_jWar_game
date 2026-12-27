@@ -123,9 +123,10 @@ public class ClassicGameBot {
 	/** Upper bound of commands this bot issues in its turn, whatever happens on the board. */
 	public int maxCommandsPerTurn() {
 		// one exchange per 3 cards in a full hand; one placement per continent bonus, garrison
-		// top-up, guarded border and front; the attacks, the moves and the three phase ends
+		// top-up, guarded border and front; the attacks, each with the conquest it may bring, the
+		// moves and the three phase ends
 		int placementsAtMost = CONTINENTS + MAX_GARRISON_TOP_UPS + MAX_GUARDED_BORDERS + level.getFronts();
-		return 2 + placementsAtMost + maxAttacks + level.getMaxMoves() + 3;
+		return 2 + placementsAtMost + 2 * maxAttacks + level.getMaxMoves() + 3;
 	}
 
 	public BotAction nextAction() {
@@ -133,6 +134,10 @@ public class ClassicGameBot {
 		stepsToObjective = null;
 		closing = null;
 		threatKnown = false;
+		if (game.getPendingConquest() != null) {
+			// The stack goes on fighting from the territory it took, so everybody who can go in does.
+			return BotAction.occupyConquest(game.getPendingConquest().maxExtra());
+		}
 		if (game.getTurnPhase() == TURN_PHASE_ADD) {
 			return nextAddAction();
 		}

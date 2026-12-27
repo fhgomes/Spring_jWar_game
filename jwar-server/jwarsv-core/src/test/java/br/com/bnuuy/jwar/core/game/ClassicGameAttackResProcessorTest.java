@@ -56,8 +56,8 @@ class ClassicGameAttackResProcessorTest {
 	class Conquest {
 
 		@Test
-		@DisplayName("conquering moves as many troops as dice were rolled, source keeps the rest")
-		void conquestTransfersBoundedTroops() {
+		@DisplayName("conquering takes one army in, whatever the dice: the rest is the choice of the attacker")
+		void conquestTakesOneArmyIn() {
 			ClassicGameCountry src = country(EClassicCountries.ARG, attacker, 6);
 			ClassicGameCountry tgt = country(EClassicCountries.BRA, defender, 2);
 			country(EClassicCountries.PER, defender, 1);
@@ -67,8 +67,8 @@ class ClassicGameAttackResProcessorTest {
 
 			assertTrue(result.isConquered());
 			assertSame(attacker, tgt.getOwner());
-			assertEquals(3, tgt.getTroopsCount());
-			assertEquals(3, src.getTroopsCount());
+			assertEquals(1, tgt.getTroopsCount());
+			assertEquals(5, src.getTroopsCount());
 		}
 
 		@Test

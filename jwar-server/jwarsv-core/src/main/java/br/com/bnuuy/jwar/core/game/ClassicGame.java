@@ -11,6 +11,7 @@ import br.com.bnuuy.jwar.core.game.domain.AttackResultVO;
 import br.com.bnuuy.jwar.core.game.domain.ClassicGameContinent;
 import br.com.bnuuy.jwar.core.game.domain.ClassicGameCountry;
 import br.com.bnuuy.jwar.core.game.domain.ClassicGamePlayer;
+import br.com.bnuuy.jwar.core.game.domain.PendingConquestVO;
 import br.com.bnuuy.jwar.core.game.map.EClassicCountryCard;
 import br.com.bnuuy.jwar.core.game.map.EGameColors;
 import br.com.bnuuy.jwar.core.game.map.EObjectiveCard;
@@ -98,6 +99,10 @@ public class ClassicGame {
 	 * move in the same phase.
 	 */
 	private final Set<Integer> movedTroopsInto;
+
+	/** Conquest waiting for the attacker to say how many armies go in, or null. */
+	@Getter
+	private PendingConquestVO pendingConquest;
 
 
 	public ClassicGame(ClassicGameDist classicGameDist) {
@@ -198,6 +203,7 @@ public class ClassicGame {
 		hasConqueredCountryThisTurn = false;
 		// New turn — reset per-turn move tracking (Manual §8)
 		movedTroopsInto.clear();
+		pendingConquest = null;
 		this.turnPhase = TURN_PHASE_ADD;
 		List<ClassicGameContinent> ownedContinents = continents.values().stream()
 			.filter(continent -> continent.getGamePlayerOwner() == currentPlayer)
@@ -395,10 +401,48 @@ public class ClassicGame {
 			} else if (countActivePlayers() == 1) {
 				log.info(format("Player [%s] is the last one standing.", attackingPlayer.getNickName()));
 				finishMatch(attackingPlayer);
+			} else {
+				openConquestChoice(attackRes, srcCountry, tgtCountry);
 			}
 		}
 
 		return attackRes;
+	}
+
+	/**
+	 * Manual §7: the armies that go into a conquered territory are at most the ones that
+	 * took part in the last attack. The first is already in; with none left to follow it
+	 * there is nothing to choose.
+	 */
+	private void openConquestChoice(AttackResultVO attackRes, ClassicGameCountry srcCountry,
+									ClassicGameCountry tgtCountry) {
+		int maxExtra = Math.min(attackRes.getAttackers().length - 1, srcCountry.getTroopsCount() - 1);
+		if (maxExtra > 0) {
+			pendingConquest = new PendingConquestVO(
+				srcCountry.getCountry().getCode(), tgtCountry.getCountry().getCode(), maxExtra);
+		}
+	}
+
+	/**
+	 * Sends {@code extraTroops} more armies into the territory just conquered and closes the
+	 * choice. They may complete an objective that asks for armies in every territory.
+	 */
+	public void occupyConquest(int extraTroops) {
+		ClassicGameCountry srcCountry = requireCountry(pendingConquest.srcCountry());
+		ClassicGameCountry tgtCountry = requireCountry(pendingConquest.tgtCountry());
+		pendingConquest = null;
+		if (extraTroops == 0) {
+			return;
+		}
+		srcCountry.removeTroops(extraTroops);
+		tgtCountry.addTroops(extraTroops);
+
+		ClassicGamePlayer player = tgtCountry.getOwner();
+		if (endGameEvaluator.hasPlayerWon(player)) {
+			log.info(format("Player [%s] has won the game by completing their objective after occupying [%s]!",
+				player.getNickName(), tgtCountry.getCountry().getName()));
+			finishMatch(player);
+		}
 	}
 
 	/**

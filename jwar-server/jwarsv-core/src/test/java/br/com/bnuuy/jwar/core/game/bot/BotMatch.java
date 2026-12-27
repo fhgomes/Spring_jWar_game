@@ -79,6 +79,7 @@ final class BotMatch {
 			case EXCHANGE_CARDS -> actions.exchangeCards(seq, action.cardCodes());
 			case PLACE_TROOPS -> actions.placeTroops(seq, action.qty(), action.tgtCountry());
 			case ATTACK -> actions.attack(seq, action.srcCountry(), action.tgtCountry());
+			case OCCUPY_CONQUEST -> actions.occupyConquest(seq, action.qty());
 			case MOVE_TROOPS -> actions.moveTroops(seq, action.srcCountry(), action.tgtCountry(), action.qty());
 			case END_PHASE -> endPhase(seq);
 		}

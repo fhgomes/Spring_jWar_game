@@ -89,10 +89,15 @@ rodada 5, quase sempre por 24 territórios ou continentes. Com 5 na mesa a media
 
 ## 5. Partida
 
-- `GET /api/matches/{id}` → `GameStateSnapshot` do ponto de vista de quem chama.
+- `GET /api/matches/{id}` → `GameStateSnapshot` do ponto de vista de quem chama. Com `?movesAfter=<seq>` traz em
+  `moves` as jogadas feitas depois dessa, para a tela mostrar uma por uma (o servidor guarda as últimas 200).
 - `POST /api/matches/{id}/add-troops` `{ "countryCode": 12, "qty": 1 }` → snapshot.
 - `POST /api/matches/{id}/attack` `{ "srcCountryCode": 12, "tgtCountryCode": 13 }` → `{ "result": AttackResultDto, "state": snapshot }`.
   O servidor sempre usa o máximo de dados permitido (não há escolha de dados). `attackerTroops` deixa de existir.
+  Conquista: 1 exército entra no território na hora. Se o ataque teve mais de um dado, o snapshot traz
+  `pendingConquest` e nada mais anda no turno (`GAME_RULE`) até a escolha em `/occupy`.
+- `POST /api/matches/{id}/occupy` `{ "extra": 0 }` → snapshot. Quantos exércitos **a mais** vão para o território
+  recém-conquistado, de 0 a `pendingConquest.maxExtra` (manual §7: no máximo os que participaram do último ataque).
 - `POST /api/matches/{id}/move-troops` `{ "srcCountryCode", "tgtCountryCode", "qty" }` → snapshot.
 - `POST /api/matches/{id}/end-phase` → snapshot. Em `ADD` com tropas por colocar → `400 TROOPS_REMAINING`.
   Em `ADD` com 5 cartas na mão → `400 MUST_EXCHANGE`.
@@ -123,7 +128,12 @@ rodada 5, quase sempre por 24 territórios ou continentes. Com 5 na mesa a media
       "troopsPending": 0 }   // bônus do continente que o dono ainda tem a colocar; só cabem nele
   ],
   "log": [ { "seq": 41, "at": "2026-12-26T02:00:00Z", "text": "Bot Napoleão atacou Brasil a partir de Argentina (6, 4 × 5) e conquistou o território." } ],
+  "lastMoveSeq": 87,
+  "moves": [ { "seq": 87, "type": "ATTACK",   // PLACE | ATTACK | OCCUPY | MOVE | EXCHANGE
+      "userId": "uuid", "round": 3, "srcCountryCode": 2, "tgtCountryCode": 1, "attack": { /* AttackResultDto */ },
+      "logSeq": 41, "changes": [ { "code": 1, "ownerUserId": "uuid", "troops": 1 } ] } ],  // PLACE/OCCUPY/MOVE/EXCHANGE trazem "qty"
   "winnerUserId": null, "winnerDisplayName": null, "winnerObjective": null,   // preenchidos em FINISHED
+  "pendingConquest": { "srcCountryCode": 12, "tgtCountryCode": 13, "maxExtra": 2 },   // ausente quando não há escolha pendente
 
   // Só do ponto de vista de quem chama (ausentes para quem não é jogador):
   "myObjective": "Conquistar 24 territórios",

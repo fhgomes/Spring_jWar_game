@@ -9,6 +9,7 @@ import br.com.bnuuy.jwar.server.dto.ExchangeCardsResponse;
 import br.com.bnuuy.jwar.server.dto.GameStateSnapshot;
 import br.com.bnuuy.jwar.server.dto.MatchSummary;
 import br.com.bnuuy.jwar.server.dto.MoveTroopsRequest;
+import br.com.bnuuy.jwar.server.dto.OccupyRequest;
 import br.com.bnuuy.jwar.server.service.MatchService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -21,6 +22,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -33,8 +35,9 @@ public class MatchController {
 
     @Operation(summary = "Snapshot of the match from the point of view of the caller")
     @GetMapping("/api/matches/{id}")
-    public GameStateSnapshot get(@PathVariable("id") UUID matchId) {
-        return matchService.getSnapshot(matchId, currentUser.userId());
+    public GameStateSnapshot get(@PathVariable("id") UUID matchId,
+                                 @RequestParam(name = "movesAfter", required = false) Long movesAfter) {
+        return matchService.getSnapshot(matchId, currentUser.userId(), movesAfter);
     }
 
     @Operation(summary = "Place troops on a country owned by the caller during the ADD phase")
@@ -50,6 +53,13 @@ public class MatchController {
                                  @Valid @RequestBody AttackRequest request) {
         return matchService.attack(matchId, currentUser.userId(),
             request.srcCountryCode(), request.tgtCountryCode());
+    }
+
+    @Operation(summary = "Choose how many more armies go into the country just conquered (0 keeps only the first)")
+    @PostMapping("/api/matches/{id}/occupy")
+    public GameStateSnapshot occupy(@PathVariable("id") UUID matchId,
+                                    @Valid @RequestBody OccupyRequest request) {
+        return matchService.occupyConquest(matchId, currentUser.userId(), request.extra());
     }
 
     @Operation(summary = "Move troops between own contiguous territories during the MOVE phase")

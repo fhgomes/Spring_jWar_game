@@ -92,16 +92,10 @@ public class ClassicGameAttackResProcessor {
 						 ClassicGamePlayer attackingPlayer) {
 		tgtCountry.changeOwner(attackingPlayer, srcCountry.getPlayerColor());
 
-		// Manual §7: transfer attacker dice count troops into the conquered country.
-		// The maximum equals the number of dice used in the last attack; minimum is 1.
-		// Default to the maximum so the conquered territory never sits at 0 troops.
-		int troopsToMove = Math.max(1, result.getAttackers() == null ? 1 : result.getAttackers().length);
-		troopsToMove = Math.min(troopsToMove, srcCountry.getTroopsCount() - 1);
-		if (troopsToMove < 1) {
-			troopsToMove = 1; // last-ditch: never leave conquered country at 0
-		}
-		srcCountry.removeTroops(troopsToMove);
-		tgtCountry.addTroops(troopsToMove);
+		// Manual §7: at least one army has to go in, so a conquered territory never sits at 0.
+		// How many more follow it is up to the attacker: see ClassicGame#occupyConquest.
+		srcCountry.removeTroops(1);
+		tgtCountry.addTroops(1);
 
 		ClassicGameContinent continent = tgtCountry.getContinent();
 		continent.checkAndUpdateOwnership();

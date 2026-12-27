@@ -50,6 +50,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class MatchService {
 
     private static final String UNNAMED_PLAYER = "Jogador";
+    private static final int MOVES_WITH_COMMAND = 5;
 
     private final RoomRepository roomRepository;
     private final MatchRepository matchRepository;
@@ -126,9 +127,14 @@ public class MatchService {
         return matchId;
     }
 
-    /** Anyone signed in may watch a match; what is private to a player only goes to that player. */
-    public GameStateSnapshot getSnapshot(UUID matchId, UUID userId) {
-        return gameStateMapper.toSnapshot(requireSession(matchId), userId);
+    /**
+     * Anyone signed in may watch a match; what is private to a player only goes to that player.
+     *
+     * @param movesAfter last move the caller already knows; null when it only wants the board
+     */
+    public GameStateSnapshot getSnapshot(UUID matchId, UUID userId, Long movesAfter) {
+        return gameStateMapper.toSnapshot(requireSession(matchId), userId,
+            movesAfter == null ? Long.MAX_VALUE : movesAfter);
     }
 
     public GameStateSnapshot addTroops(UUID matchId, UUID userId, int countryCode, int qty) {
@@ -142,6 +148,12 @@ public class MatchService {
         AttackResultVO result = commands.attack(session, requirePlayer(session, userId),
             srcCountryCode, tgtCountryCode);
         return new AttackResponse(gameStateMapper.toAttackResult(result), stateAfterCommand(session, userId));
+    }
+
+    public GameStateSnapshot occupyConquest(UUID matchId, UUID userId, int extra) {
+        MatchSession session = requireSession(matchId);
+        commands.occupyConquest(session, requirePlayer(session, userId), extra);
+        return stateAfterCommand(session, userId);
     }
 
     public GameStateSnapshot moveTroops(UUID matchId, UUID userId, int srcCountryCode, int tgtCountryCode, int qty) {
@@ -187,7 +199,8 @@ public class MatchService {
     private GameStateSnapshot stateAfterCommand(MatchSession session, UUID userId) {
         // The command may have handed the turn to a bot.
         botTurnRunner.nudge(session.getMatchId());
-        return gameStateMapper.toSnapshot(session, userId);
+        // The move just made and, at most, what a quick bot did right after it.
+        return gameStateMapper.toSnapshot(session, userId, session.getLastMoveSeq() - MOVES_WITH_COMMAND);
     }
 
     private MatchSession requireSession(UUID matchId) {

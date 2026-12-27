@@ -99,6 +99,41 @@ export function DeployPanel({ country, color, available, pending, onConfirm, onC
 
 // ---------------------------------------------------------------- ATTACK
 
+/** The dice of the last roll, the losses and, when it is the case, the conquest. */
+function AttackResult({
+  result,
+  rollId,
+  targetName,
+  destroyedPlayerName,
+}: {
+  result: AttackResultDto;
+  rollId: number;
+  targetName: string;
+  destroyedPlayerName: string | null;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div data-testid="attack-result" data-conquered={result.conquered ? 'true' : 'false'} aria-live="polite">
+      <div key={rollId} className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        <DiceRoll values={result.attackers} variant="attack" label={t('match.dice_attack')} />
+        <span className="text-lg font-bold text-table-200" aria-hidden="true">
+          ×
+        </span>
+        <DiceRoll values={result.defense} variant="defense" label={t('match.dice_defense')} />
+      </div>
+      <p className="mt-1.5 text-sm text-table-100">
+        {t('match.attack_losses', { atk: result.srcCountryLoss, def: result.targetCountryLoss })}
+      </p>
+      {result.conquered && (
+        <p className="mt-0.5 text-base font-bold text-army-yellow" data-testid="attack-conquered">
+          {t('match.conquered', { country: targetName })}
+          {destroyedPlayerName ? ` ${t('match.player_destroyed', { name: destroyedPlayerName })}` : ''}
+        </p>
+      )}
+    </div>
+  );
+}
+
 interface AttackPanelProps {
   source: CountrySnapshot;
   target: CountrySnapshot;
@@ -149,27 +184,12 @@ export function AttackPanel({
       </div>
 
       {result && (
-        <div data-testid="attack-result" data-conquered={result.conquered ? 'true' : 'false'} aria-live="polite">
-          <div key={rollId} className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-            <DiceRoll values={result.attackers} variant="attack" label={t('match.dice_attack')} />
-            <span className="text-lg font-bold text-table-200" aria-hidden="true">
-              ×
-            </span>
-            <DiceRoll values={result.defense} variant="defense" label={t('match.dice_defense')} />
-          </div>
-          <p className="mt-1.5 text-sm text-table-100">
-            {t('match.attack_losses', {
-              atk: result.srcCountryLoss,
-              def: result.targetCountryLoss,
-            })}
-          </p>
-          {result.conquered && (
-            <p className="mt-0.5 text-base font-bold text-army-yellow" data-testid="attack-conquered">
-              {t('match.conquered', { country: target.name })}
-              {destroyedPlayerName ? ` ${t('match.player_destroyed', { name: destroyedPlayerName })}` : ''}
-            </p>
-          )}
-        </div>
+        <AttackResult
+          result={result}
+          rollId={rollId}
+          targetName={target.name}
+          destroyedPlayerName={destroyedPlayerName}
+        />
       )}
 
       {canAttack ? (
@@ -177,12 +197,92 @@ export function AttackPanel({
           {result ? t('match.attack_again') : t('match.attack')}
         </Button>
       ) : (
-        !result?.conquered && (
-          <p className="text-sm text-table-200" data-testid="attack-over">
-            {t('match.attack_not_possible')}
-          </p>
-        )
+        <p className="text-sm text-table-200" data-testid="attack-over">
+          {result?.conquered ? t('match.conquered_single_die') : t('match.attack_not_possible')}
+        </p>
       )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- CONQUEST
+
+interface OccupyPanelProps {
+  source: CountrySnapshot;
+  /** The territory just conquered, with one army already in it. */
+  target: CountrySnapshot;
+  color: ArmyColor | null | undefined;
+  /** Armies that may follow the first one. */
+  maxExtra: number;
+  /** Last roll; missing when the page was reloaded before the choice. */
+  result: AttackResultDto | null;
+  rollId: number;
+  destroyedPlayerName: string | null;
+  pending: boolean;
+  onChoose(extra: number): void;
+}
+
+/**
+ * Right after a conquest: how many armies stay in the territory, one button for each
+ * possible total (at most three). There is no way out without choosing.
+ */
+export function OccupyPanel({
+  source,
+  target,
+  color,
+  maxExtra,
+  result,
+  rollId,
+  destroyedPlayerName,
+  pending,
+  onChoose,
+}: OccupyPanelProps) {
+  const { t } = useTranslation();
+  const choices = Array.from({ length: maxExtra + 1 }, (_, extra) => extra);
+
+  return (
+    <div data-testid="occupy-panel" className="space-y-2">
+      <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+        <CountryTag country={source} color={color} />
+        <ArrowRight className="h-4 w-4 shrink-0 text-green-300" aria-label={t('match.moves_to')} />
+        <CountryTag country={target} color={color} />
+      </p>
+      {result ? (
+        <AttackResult
+          result={result}
+          rollId={rollId}
+          targetName={target.name}
+          destroyedPlayerName={destroyedPlayerName}
+        />
+      ) : (
+        <p className="text-base font-bold text-army-yellow">{t('match.conquered', { country: target.name })}</p>
+      )}
+      <p className="text-sm font-semibold text-army-white">
+        {t('match.occupy_question', { country: target.name })}
+      </p>
+      <div className="flex gap-2">
+        {choices.map((extra) => (
+          <button
+            key={extra}
+            type="button"
+            data-testid={`occupy-${extra}`}
+            disabled={pending}
+            onClick={() => onChoose(extra)}
+            className="flex min-h-[3.5rem] min-w-0 flex-1 flex-col items-center justify-center rounded-md border border-table-500 bg-table-700 px-1 py-1 text-army-white hover:bg-table-600 active:bg-table-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-army-white disabled:opacity-50"
+          >
+            <span className="text-xl font-bold tabular-nums leading-6">{target.troops + extra}</span>
+            <span className="text-xs text-table-100">
+              {extra === 0 ? t('match.occupy_none') : t('match.occupy_extra', { count: extra })}
+            </span>
+          </button>
+        ))}
+      </div>
+      <p className="text-xs text-table-200">
+        {t('match.occupy_source_keeps', {
+          country: source.name,
+          list: choices.map((extra) => source.troops - extra).join(', '),
+        })}
+      </p>
     </div>
   );
 }

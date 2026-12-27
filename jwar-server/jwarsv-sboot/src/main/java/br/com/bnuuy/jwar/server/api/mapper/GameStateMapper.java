@@ -6,6 +6,7 @@ import br.com.bnuuy.jwar.core.game.domain.AttackResultVO;
 import br.com.bnuuy.jwar.core.game.domain.ClassicGameContinent;
 import br.com.bnuuy.jwar.core.game.domain.ClassicGameCountry;
 import br.com.bnuuy.jwar.core.game.domain.ClassicGamePlayer;
+import br.com.bnuuy.jwar.core.game.domain.PendingConquestVO;
 import br.com.bnuuy.jwar.core.game.map.CountriesBordersUtil;
 import br.com.bnuuy.jwar.core.game.map.EClassicCountries;
 import br.com.bnuuy.jwar.core.game.map.EClassicCountryCard;
@@ -16,6 +17,7 @@ import br.com.bnuuy.jwar.server.dto.CardSnapshot;
 import br.com.bnuuy.jwar.server.dto.ContinentSnapshot;
 import br.com.bnuuy.jwar.server.dto.CountrySnapshot;
 import br.com.bnuuy.jwar.server.dto.GameStateSnapshot;
+import br.com.bnuuy.jwar.server.dto.PendingConquestSnapshot;
 import br.com.bnuuy.jwar.server.dto.PlayerSnapshot;
 import br.com.bnuuy.jwar.server.service.MatchSession;
 import br.com.bnuuy.jwar.server.service.MatchSession.PlayerInfo;
@@ -36,15 +38,20 @@ public class GameStateMapper {
      *                     the match, gets only what everybody at the table can see
      */
     public GameStateSnapshot toSnapshot(MatchSession session, UUID viewerUserId) {
+        return toSnapshot(session, viewerUserId, Long.MAX_VALUE);
+    }
+
+    /** @param movesAfter the snapshot brings the moves made after this one, for the screen to replay */
+    public GameStateSnapshot toSnapshot(MatchSession session, UUID viewerUserId, long movesAfter) {
         session.getLock().lock();
         try {
-            return build(session, viewerUserId);
+            return build(session, viewerUserId, movesAfter);
         } finally {
             session.getLock().unlock();
         }
     }
 
-    private GameStateSnapshot build(MatchSession session, UUID viewerUserId) {
+    private GameStateSnapshot build(MatchSession session, UUID viewerUserId, long movesAfter) {
         ClassicGame game = session.getGame();
 
         List<PlayerSnapshot> players = game.getPlayers().stream()
@@ -86,9 +93,12 @@ public class GameStateMapper {
             countries,
             continents,
             session.logEntries(),
+            session.getLastMoveSeq(),
+            session.movesAfter(movesAfter),
             winnerUserId,
             winnerName,
             winnerObjective,
+            toPendingConquest(game.getPendingConquest()),
             me == null ? null : game.describeObjective(me),
             me == null ? null : me.getCards().stream().map(this::toCard).toList(),
             me == null ? null : game.getTroopsToDeploy(me.getPlaySeq()),
@@ -96,6 +106,11 @@ public class GameStateMapper {
             me == null ? null : !ExchangeCardsEvaluator.findExchangeableCards(me.getCards()).isEmpty(),
             me == null ? null : game.getCardExchangeState().getCurrentPrize()
         );
+    }
+
+    private PendingConquestSnapshot toPendingConquest(PendingConquestVO conquest) {
+        return conquest == null ? null
+            : new PendingConquestSnapshot(conquest.srcCountry(), conquest.tgtCountry(), conquest.maxExtra());
     }
 
     private PlayerSnapshot toPlayer(MatchSession session, ClassicGamePlayer player) {

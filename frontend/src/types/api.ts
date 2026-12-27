@@ -163,6 +163,30 @@ export interface CardSnapshot {
   shape: CardShape;
 }
 
+/** Something a player did on the board and what it changed. */
+export interface MatchMove {
+  seq: number;
+  type: 'PLACE' | 'ATTACK' | 'OCCUPY' | 'MOVE' | 'EXCHANGE';
+  userId: string;
+  round: number;
+  srcCountryCode?: number;
+  tgtCountryCode?: number;
+  /** Armies placed, moved or received. */
+  qty?: number;
+  attack?: AttackResultDto;
+  /** Last line of the log when the move was over. */
+  logSeq: number;
+  /** Every country whose owner or armies changed, as it is after the move. */
+  changes: { code: number; ownerUserId: string | null; troops: number }[];
+}
+
+export interface PendingConquest {
+  srcCountryCode: number;
+  tgtCountryCode: number;
+  /** Armies that may follow the one already there: 0 to this. */
+  maxExtra: number;
+}
+
 export interface GameStateSnapshot {
   matchId: string;
   roomId: string;
@@ -176,9 +200,15 @@ export interface GameStateSnapshot {
   continents: ContinentSnapshot[];
   /** Last 40 entries, chronological. */
   log: LogEntry[];
+  /** Number of the last move made in the match. */
+  lastMoveSeq: number;
+  /** Moves after the one asked for in `?movesAfter=`; actions bring the last few. */
+  moves?: MatchMove[];
   winnerUserId: string | null;
   winnerDisplayName: string | null;
   winnerObjective: string | null;
+  /** Just conquered: the attacker must choose how many more armies go in before anything else. */
+  pendingConquest?: PendingConquest;
 
   // Caller's point of view — absent when the caller is not a player.
   myObjective?: string | null;

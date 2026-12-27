@@ -114,6 +114,7 @@ public class BotTurnRunner {
             case EXCHANGE_CARDS -> commands.exchangeCards(session, seq, action.cardCodes());
             case PLACE_TROOPS -> commands.placeTroops(session, seq, action.tgtCountry(), action.qty());
             case ATTACK -> commands.attack(session, seq, action.srcCountry(), action.tgtCountry());
+            case OCCUPY_CONQUEST -> commands.occupyConquest(session, seq, action.qty());
             case MOVE_TROOPS -> commands.moveTroops(session, seq, action.srcCountry(), action.tgtCountry(),
                 action.qty());
             case END_PHASE -> commands.endPhase(session, seq);

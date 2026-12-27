@@ -5,6 +5,7 @@ import static br.com.bnuuy.jwar.core.game.ClassicGameConstants.TURN_PHASE_ATTACK
 import static br.com.bnuuy.jwar.core.game.ClassicGameConstants.TURN_PHASE_MOVE;
 
 import br.com.bnuuy.jwar.core.exceptions.GameRulesException;
+import br.com.bnuuy.jwar.core.game.ClassicGame;
 import br.com.bnuuy.jwar.core.game.domain.ClassicGameContinent;
 import br.com.bnuuy.jwar.core.game.domain.ClassicGameCountry;
 import br.com.bnuuy.jwar.core.game.domain.ClassicGamePlayer;
@@ -59,6 +60,14 @@ public class ClassicGameValidator {
 	public static void isNotFirstRound(boolean firstRound) {
 		if (firstRound) {
 			throw new GameRulesException("Na primeira rodada só é permitido colocar exércitos");
+		}
+	}
+
+	/** Manual §7: the armies go into a conquered territory before anything else happens. */
+	public static void noConquestPending(ClassicGame game) {
+		if (game.getPendingConquest() != null) {
+			throw new GameRulesException(String.format("Antes de continuar, escolha quantos exércitos ficam em %s",
+				game.requireCountry(game.getPendingConquest().tgtCountry()).getCountry().getName()));
 		}
 	}
 

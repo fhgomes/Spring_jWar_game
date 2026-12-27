@@ -2,11 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useMatch } from '@/hooks/useMatch';
+import { useMatchReplay } from '@/hooks/useMatchReplay';
 import { useLayoutMode } from '@/hooks/useLayoutMode';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useToastStore } from '@/stores/useToastStore';
 import { apiClient, errorMessage, isApiError } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { armyHex } from '@/types/game';
 import { Button } from '@/components/ui/Button';
 import { BottomSheet } from '@/components/ui/BottomSheet';
 import { Spinner } from '@/components/ui/Spinner';
@@ -14,9 +16,12 @@ import { BoardSvg } from '@/components/game/BoardSvg';
 import { BoardViewport } from '@/components/game/BoardViewport';
 import { MatchHud } from '@/components/game/MatchHud';
 import { PlayerStrip } from '@/components/game/PlayerStrip';
-import { AttackPanel, DeployPanel, MovePanel } from '@/components/game/ActionPanels';
+import { AttackPanel, DeployPanel, MovePanel, OccupyPanel } from '@/components/game/ActionPanels';
 import { ObjectiveCardsPanel } from '@/components/game/ObjectiveCardsPanel';
 import { ActionLog } from '@/components/game/ActionLog';
+import { MoveOverlay } from '@/components/game/MoveOverlay';
+import { ReplayPanel } from '@/components/game/ReplayPanel';
+import { TurnBanner } from '@/components/game/TurnBanner';
 import { EndGameModal } from '@/components/game/EndGameModal';
 import { TERRITORY_BY_KEY, matchCountries } from '@/components/game/map-data';
 import type { TerritoryHighlight } from '@/components/game/TerritoryNode';
@@ -28,7 +33,7 @@ import type {
   GameStateSnapshot,
 } from '@/types/api';
 
-type PendingAction = 'deploy' | 'attack' | 'move' | 'end-phase' | 'exchange';
+type PendingAction = 'deploy' | 'attack' | 'occupy' | 'move' | 'end-phase' | 'exchange';
 
 interface AttackOutcome {
   result: AttackResultDto;
@@ -47,7 +52,10 @@ export default function MatchPage() {
   const toast = useToastStore((s) => s.push);
   const layout = useLayoutMode();
 
-  const { data: snapshot, error, isLoading, refetch, applySnapshot, refresh } = useMatch(matchId);
+  const { data, error, isLoading, refetch, applySnapshot, refresh } = useMatch(matchId);
+  // Everything below draws the match as it is on screen, which may still be catching up.
+  const replay = useMatchReplay(data, viewerId);
+  const snapshot = replay.view;
 
   /** Cell keys (see `map-data.ts`) of the selected source and target. */
   const [sourceKey, setSourceKey] = useState<string | null>(null);
@@ -93,6 +101,9 @@ export default function MatchPage() {
   const troopsToDeploy = snapshot?.troopsToDeploy ?? 0;
   const mustExchange = isMyTurn && !!snapshot?.mustExchange;
 
+  /** The viewer just conquered a territory and has to say how many armies stay in it. */
+  const conquest = isMyTurn ? snapshot?.pendingConquest : undefined;
+
   const source = sourceKey ? cellCountries.get(sourceKey) : undefined;
   const target = targetKey ? cellCountries.get(targetKey) : undefined;
 
@@ -117,7 +128,7 @@ export default function MatchPage() {
   /** Cells the selected source can act on: enemy neighbours (ATTACK) or own neighbours (MOVE). */
   const validTargets = useMemo(() => {
     const keys = new Set<string>();
-    if (!isMyTurn || !source || source.troops < 2 || source.ownerUserId !== viewerId) return keys;
+    if (!isMyTurn || conquest || !source || source.troops < 2 || source.ownerUserId !== viewerId) return keys;
     if (phase !== 'ATTACK' && phase !== 'MOVE') return keys;
     for (const [cellKey, country] of cellCountries) {
       if (country === source || !(source.neighbors ?? []).includes(country.code)) continue;
@@ -125,12 +136,12 @@ export default function MatchPage() {
       if (phase === 'ATTACK' ? !mine : mine) keys.add(cellKey);
     }
     return keys;
-  }, [isMyTurn, source, phase, cellCountries, viewerId]);
+  }, [isMyTurn, conquest, source, phase, cellCountries, viewerId]);
 
   /** Cells where a tap does something right now. */
   const interactiveCells = useMemo(() => {
     const keys = new Set<string>(validTargets);
-    if (!isMyTurn || pending) return keys;
+    if (!isMyTurn || conquest || pending) return keys;
     for (const [cellKey, country] of cellCountries) {
       if (country.ownerUserId !== viewerId) continue;
       if (
@@ -142,10 +153,18 @@ export default function MatchPage() {
       }
     }
     return keys;
-  }, [validTargets, isMyTurn, pending, cellCountries, viewerId, phase, mustExchange, deployableOn]);
+  }, [validTargets, isMyTurn, conquest, pending, cellCountries, viewerId, phase, mustExchange, deployableOn]);
 
   const highlights = useMemo(() => {
     const map = new Map<string, TerritoryHighlight>();
+    if (conquest) {
+      for (const [cellKey, country] of cellCountries) {
+        if (country.code === conquest.srcCountryCode) map.set(cellKey, 'selected');
+        else if (country.code === conquest.tgtCountryCode) map.set(cellKey, 'move-target');
+        else map.set(cellKey, 'dimmed');
+      }
+      return map;
+    }
     if (!isMyTurn || !sourceKey || !source) return map;
     const targetKind: TerritoryHighlight = phase === 'ATTACK' ? 'attack-target' : 'move-target';
     for (const cellKey of cellCountries.keys()) {
@@ -154,7 +173,7 @@ export default function MatchPage() {
       else if (phase !== 'ADD') map.set(cellKey, 'dimmed');
     }
     return map;
-  }, [isMyTurn, sourceKey, source, phase, cellCountries, validTargets]);
+  }, [isMyTurn, conquest, sourceKey, source, phase, cellCountries, validTargets]);
 
   const ownedCountryKeys = useMemo(
     () =>
@@ -175,6 +194,26 @@ export default function MatchPage() {
       y: cells.reduce((sum, p) => sum + p.y, 0) / cells.length,
     };
   }, [cellCountries, viewerId]);
+
+  // ---------------------------------------------------------------- moves of the others
+
+  const shown = replay.replaying ? replay.step : null;
+  /** The others are playing: the view stays with their last move until the next one. */
+  const watched = isMyTurn || finished ? null : replay.step;
+  const cellOf = (code: number | undefined): string | null =>
+    code == null ? null : ([...cellCountries].find(([, c]) => c.code === code)?.[0] ?? null);
+  const watching = !!watched;
+  const watchedSource = cellOf(watched?.move.srcCountryCode);
+  const watchedTarget = cellOf(watched?.move.tgtCountryCode);
+  const follow = useMemo(
+    () =>
+      watching
+        ? [watchedSource, watchedTarget]
+            .filter((key): key is string => !!key)
+            .map((key) => TERRITORY_BY_KEY[key].centroid)
+        : null,
+    [watching, watchedSource, watchedTarget],
+  );
 
   // ---------------------------------------------------------------- reactions to the snapshot
 
@@ -261,6 +300,23 @@ export default function MatchPage() {
     });
   };
 
+  const occupy = async (extra: number) => {
+    if (!conquest) return;
+    const next = await run('occupy', () => post<GameStateSnapshot>('occupy', { extra }));
+    if (!next) return;
+    applySnapshot(next);
+    // The attack goes on from where the armies are: the new territory if they went there.
+    const from = extra > 0 ? conquest.tgtCountryCode : conquest.srcCountryCode;
+    const owners = new Map(next.countries.map((c) => [c.code, c.ownerUserId]));
+    const canGoOn = next.countries.some(
+      (c) => c.code === from && c.troops >= 2 && c.neighbors.some((n) => owners.get(n) !== viewerId),
+    );
+    const cell = [...cellCountries].find(([, c]) => c.code === from)?.[0];
+    setSourceKey(canGoOn && cell ? cell : null);
+    setTargetKey(null);
+    setAttackOutcome(null);
+  };
+
   const move = async (qty: number) => {
     if (!source || !target) return;
     const next = await run('move', () =>
@@ -307,6 +363,9 @@ export default function MatchPage() {
     const country = cellCountries.get(cellKey);
     if (!country) return;
     const mine = country.ownerUserId === viewerId;
+
+    // The panel is asking how many armies stay in the conquered territory.
+    if (conquest) return;
 
     if (phase === 'ADD') {
       if (mustExchange) {
@@ -420,7 +479,21 @@ export default function MatchPage() {
       ? t('match.blocked.must_exchange')
       : phase === 'ADD' && troopsToDeploy > 0
         ? t('match.blocked.troops_remaining', { count: troopsToDeploy })
-        : null;
+        : conquest
+          ? t('match.blocked.conquest_pending')
+          : null;
+
+  // Whose turn and which step just began; told again whenever one of them changes.
+  const banner = isMyTurn
+    ? {
+        title: t(`match.banner.mine_${phase}`),
+        detail:
+          phase === 'ADD'
+            ? t('match.banner.detail_ADD', { round: snapshot.round, count: troopsToDeploy })
+            : t(`match.banner.detail_${phase}`),
+      }
+    : { title: t('match.banner.other', { name: currentName }), detail: t('match.round', { count: snapshot.round }) };
+  const bannerKey = `${snapshot.round}|${snapshot.currentTurnUserId}|${isMyTurn ? phase : ''}`;
 
   const canAttackAgain =
     isMyTurn &&
@@ -463,6 +536,8 @@ export default function MatchPage() {
       : t('match.hint.move_no_targets', { country: source.name });
   })();
 
+  const conquestSource = snapshot.countries.find((c) => c.code === conquest?.srcCountryCode);
+  const conquestTarget = snapshot.countries.find((c) => c.code === conquest?.tgtCountryCode);
   const sourceDeployable = source ? deployableOn(source.continentCode) : 0;
   const panel = !isMyTurn ? null : phase === 'ADD' && source && !mustExchange && sourceDeployable > 0 ? (
     <DeployPanel
@@ -472,6 +547,18 @@ export default function MatchPage() {
       pending={pending === 'deploy'}
       onConfirm={(qty) => void deploy(qty)}
       onCancel={clearSelection}
+    />
+  ) : conquest && conquestSource && conquestTarget ? (
+    <OccupyPanel
+      source={conquestSource}
+      target={conquestTarget}
+      color={me.color}
+      maxExtra={conquest.maxExtra}
+      result={attackOutcome?.result ?? null}
+      rollId={attackOutcome?.rollId ?? 0}
+      destroyedPlayerName={attackOutcome?.destroyedPlayerName ?? null}
+      pending={pending === 'occupy'}
+      onChoose={(extra) => void occupy(extra)}
     />
   ) : phase === 'ATTACK' && source && target ? (
     <AttackPanel
@@ -503,7 +590,19 @@ export default function MatchPage() {
       data-testid="dock"
       className="shrink-0 border-t border-table-700 bg-table-950 px-3 py-2"
     >
-      {panel ?? (
+      {(replay.step && !isMyTurn && !finished ? (
+        <ReplayPanel
+          step={replay.step}
+          countries={snapshot.countries}
+          players={snapshot.players}
+          viewerId={viewerId}
+          speed={replay.speed}
+          onSpeed={replay.cycleSpeed}
+          onSkip={replay.skip}
+        />
+      ) : (
+        panel
+      )) ?? (
         <div className="flex min-h-[2.75rem] flex-wrap items-center justify-between gap-2">
           <p
             data-testid="dock-hint"
@@ -515,6 +614,11 @@ export default function MatchPage() {
           >
             {notice ?? hint}
           </p>
+          {replay.skipping && (
+            <Button variant="secondary" className="shrink-0" onClick={replay.resume} data-testid="replay-resume">
+              {t('match.replay.resume')}
+            </Button>
+          )}
           {mustExchange && (
             <Button className="shrink-0" onClick={() => setDrawerOpen(true)} data-testid="dock-exchange">
               {t('match.open_cards')}
@@ -580,6 +684,7 @@ export default function MatchPage() {
         endingPhase={pending === 'end-phase'}
         busy={pending !== null}
         onEndPhase={() => void endPhase()}
+        onEndPhaseBlocked={setNotice}
         onBack={goToLobby}
         onOpenDrawer={layout === 'desktop' ? undefined : () => setDrawerOpen(true)}
         drawerAlert={mustExchange}
@@ -587,7 +692,10 @@ export default function MatchPage() {
       {layout === 'desktop' && players('row')}
 
       <div className="flex min-h-0 flex-1">
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="relative flex min-w-0 flex-1 flex-col">
+          {!finished && (
+            <TurnBanner announceKey={bannerKey} title={banner.title} detail={banner.detail} mine={isMyTurn} />
+          )}
           {/*
             Remounted per layout so the default zoom follows the new shape of the screen.
             On a phone held upright the board takes everything under the header: the players,
@@ -596,6 +704,8 @@ export default function MatchPage() {
           <BoardViewport
             key={layout}
             initialFocus={initialFocus}
+            follow={follow}
+            startWhole={layout === 'short'}
             top={
               layout === 'portrait' ? <div className="[&>*]:bg-table-900/80">{players('row')}</div> : undefined
             }
@@ -617,6 +727,14 @@ export default function MatchPage() {
               interactiveCells={interactiveCells}
               onTerritoryTap={handleTerritoryTap}
             />
+            {shown && (
+              <MoveOverlay
+                step={shown}
+                sourceKey={watchedSource}
+                targetKey={watchedTarget}
+                color={armyHex(playerById.get(shown.move.userId)?.color)}
+              />
+            )}
           </BoardViewport>
           {layout === 'desktop' && dock}
         </div>

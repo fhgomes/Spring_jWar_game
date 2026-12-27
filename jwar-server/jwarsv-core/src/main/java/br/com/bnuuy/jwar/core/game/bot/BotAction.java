@@ -8,7 +8,7 @@ import java.util.List;
  */
 public record BotAction(Type type, int srcCountry, int tgtCountry, int qty, List<Integer> cardCodes) {
 
-	public enum Type { EXCHANGE_CARDS, PLACE_TROOPS, ATTACK, MOVE_TROOPS, END_PHASE }
+	public enum Type { EXCHANGE_CARDS, PLACE_TROOPS, ATTACK, OCCUPY_CONQUEST, MOVE_TROOPS, END_PHASE }
 
 	static BotAction exchangeCards(List<Integer> cardCodes) {
 		return new BotAction(Type.EXCHANGE_CARDS, 0, 0, 0, cardCodes);
@@ -20,6 +20,10 @@ public record BotAction(Type type, int srcCountry, int tgtCountry, int qty, List
 
 	static BotAction attack(int srcCountry, int tgtCountry) {
 		return new BotAction(Type.ATTACK, srcCountry, tgtCountry, 0, List.of());
+	}
+
+	static BotAction occupyConquest(int extraTroops) {
+		return new BotAction(Type.OCCUPY_CONQUEST, 0, 0, extraTroops, List.of());
 	}
 
 	static BotAction moveTroops(int srcCountry, int tgtCountry, int qty) {

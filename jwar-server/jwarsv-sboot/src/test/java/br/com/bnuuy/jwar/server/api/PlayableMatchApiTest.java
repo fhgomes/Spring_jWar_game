@@ -193,6 +193,20 @@ class PlayableMatchApiTest {
         JsonNode log = attack.at("/state/log");
         assertThat(log.get(log.size() - 1).get("text").asText()).startsWith("Ana atacou ");
 
+        // A conquest with more than one die waits for the choice; without one there is nothing to occupy.
+        JsonNode pending = attack.at("/state/pendingConquest");
+        if (pending.isObject()) {
+            assertThat(pending.get("tgtCountryCode").asInt()).isEqualTo(front[1]);
+            mockMvc.perform(authed(post("/api/matches/" + matchId + "/occupy"), token).content("{\"extra\":0}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.pendingConquest").doesNotExist());
+        }
+        mockMvc.perform(authed(post("/api/matches/" + matchId + "/occupy"), token).content("{\"extra\":0}"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("GAME_RULE"));
+        mockMvc.perform(authed(post("/api/matches/" + matchId + "/occupy"), token).content("{}"))
+            .andExpect(status().isBadRequest());
+
         // Somebody who is not at the table sees the board, not Ana's hand, and cannot play.
         String visitor = guest("Visitante").get("token").asText();
         mockMvc.perform(authed(get("/api/matches/" + matchId), visitor))
