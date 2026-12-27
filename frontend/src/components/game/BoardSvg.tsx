@@ -1,8 +1,6 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import reliefUrl from '@/assets/map/relief.webp';
-import seaUrl from '@/assets/map/sea.webp';
-import { LandDecor, SeaDecor, SkyDecor } from './BoardDecor';
+import { LandDecor, SeaDecor } from './BoardDecor';
 import { CONTINENTS, TERRITORIES, VIEWBOX } from './map-data';
 import { CONTINENT_SHAPES, SEA_ROUTES } from './map-geometry';
 import {
@@ -39,11 +37,13 @@ const BADGE_SPOTS = new Map(TERRITORIES.map((t) => [t.key, t.centroid]));
 const FRAME = 7;
 
 /**
- * The board, bottom to top: the floor of the sea and what sails on it, shadow
- * of the land, coast of each continent, borders across the sea, the
- * territories, the relief of the land, the groove that sets every territory
- * apart, landmarks, the outlines of the current choice, clouds and, over
- * everything, names and army counters.
+ * The board, bottom to top: the sea and what sails on it, shadow of the land,
+ * coast of each continent, borders across the sea, the territories, the groove
+ * that sets every territory apart, landmarks, the outlines of the current
+ * choice and, over everything, names and army counters.
+ *
+ * It is flat vector drawing on purpose: no picture, no filter, no blend and
+ * nothing that moves, so that a phone paints it once and only scrolls it.
  */
 export function BoardSvg({
   cellCountries,
@@ -70,8 +70,11 @@ export function BoardSvg({
       highlight: highlights.get(geom.key) ?? ('none' as TerritoryHighlight),
     };
   });
-  // The viewer's territories go last, so that no neighbour covers their white border.
-  const paintOrder = [...cells].sort((a, b) => Number(a.mine) - Number(b.mine));
+  // One outline for all the viewer's territories, drawn over the groove.
+  const mineOutline = cells
+    .filter((cell) => cell.mine)
+    .map((cell) => cell.geom.pathD)
+    .join('');
 
   return (
     <svg
@@ -82,18 +85,18 @@ export function BoardSvg({
       className="block h-full w-full select-none"
       preserveAspectRatio="xMidYMid meet"
     >
-      <rect width={VIEWBOX.width} height={VIEWBOX.height} fill="#0d3868" />
-      <image
-        href={seaUrl}
-        width={VIEWBOX.width}
-        height={VIEWBOX.height}
-        preserveAspectRatio="none"
-        pointerEvents="none"
-      />
-      <path d={CHART} stroke="#bae6fd" strokeOpacity={0.09} strokeWidth={1} fill="none" pointerEvents="none" />
+      <defs>
+        <linearGradient id="seaGradient" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#14508a" />
+          <stop offset="55%" stopColor="#0f4379" />
+          <stop offset="100%" stopColor="#0b3360" />
+        </linearGradient>
+      </defs>
+      <rect width={VIEWBOX.width} height={VIEWBOX.height} fill="url(#seaGradient)" />
+      <path d={CHART} stroke="#bae6fd" strokeOpacity={0.1} strokeWidth={1} fill="none" pointerEvents="none" />
       <SeaDecor />
 
-      <path d={ALL_LAND} fill="#020617" fillOpacity={0.5} transform="translate(5 8)" pointerEvents="none" />
+      <path d={ALL_LAND} fill="#06203f" transform="translate(4 6)" pointerEvents="none" />
 
       <g pointerEvents="none">
         {CONTINENTS.map((continent) => {
@@ -122,31 +125,21 @@ export function BoardSvg({
             strokeWidth={2}
             strokeDasharray="2 6"
             strokeLinecap="round"
-            className="board-route"
           />
         ))}
       </g>
 
-      {paintOrder.map(({ geom, country, owner, mine, highlight }) => (
+      {cells.map(({ geom, country, owner, highlight }) => (
         <TerritoryShape
           key={geom.key}
           geometry={geom}
           ownerColor={owner?.color ?? null}
-          mine={mine}
           faded={highlight === 'dimmed' || !country}
           interactive={interactiveCells.has(geom.key)}
           onTap={onTerritoryTap}
         />
       ))}
 
-      <image
-        href={reliefUrl}
-        width={VIEWBOX.width}
-        height={VIEWBOX.height}
-        preserveAspectRatio="none"
-        pointerEvents="none"
-        className="board-relief"
-      />
       <path
         d={ALL_LAND}
         fill="none"
@@ -156,12 +149,22 @@ export function BoardSvg({
         pointerEvents="none"
         data-testid="territory-groove"
       />
+      {mineOutline && (
+        <path
+          d={mineOutline}
+          fill="none"
+          stroke="#ffffff"
+          strokeWidth={1.6}
+          strokeLinejoin="round"
+          pointerEvents="none"
+          data-testid="mine-outline"
+        />
+      )}
       <LandDecor spots={BADGE_SPOTS} />
 
       {cells.map(({ geom, highlight }) => (
         <TerritoryOutline key={geom.key} geometry={geom} highlight={highlight} />
       ))}
-      <SkyDecor />
       <rect
         x={FRAME}
         y={FRAME}

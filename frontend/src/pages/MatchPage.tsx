@@ -584,12 +584,30 @@ export default function MatchPage() {
         onOpenDrawer={layout === 'desktop' ? undefined : () => setDrawerOpen(true)}
         drawerAlert={mustExchange}
       />
-      {layout !== 'short' && players('row')}
+      {layout === 'desktop' && players('row')}
 
       <div className="flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">
-          {/* Remounted per layout so the default zoom follows the new shape of the screen. */}
-          <BoardViewport key={layout} initialFocus={initialFocus}>
+          {/*
+            Remounted per layout so the default zoom follows the new shape of the screen.
+            On a phone held upright the board takes everything under the header: the players,
+            the dock and the log lie over it, see-through, instead of taking room from it.
+          */}
+          <BoardViewport
+            key={layout}
+            initialFocus={initialFocus}
+            top={
+              layout === 'portrait' ? <div className="[&>*]:bg-table-900/80">{players('row')}</div> : undefined
+            }
+            bottom={
+              layout === 'portrait' ? (
+                <div className="[&>*]:bg-table-950/95">
+                  {dock}
+                  <ActionLog entries={snapshot.log ?? []} variant="collapsible" />
+                </div>
+              ) : undefined
+            }
+          >
             <BoardSvg
               cellCountries={cellCountries}
               continents={snapshot.continents}
@@ -600,8 +618,7 @@ export default function MatchPage() {
               onTerritoryTap={handleTerritoryTap}
             />
           </BoardViewport>
-          {layout !== 'short' && dock}
-          {layout === 'portrait' && <ActionLog entries={snapshot.log ?? []} variant="collapsible" />}
+          {layout === 'desktop' && dock}
         </div>
 
         {layout === 'short' && (

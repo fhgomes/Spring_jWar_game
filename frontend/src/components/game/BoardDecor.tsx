@@ -3,7 +3,7 @@ import { memo } from 'react';
 /**
  * Drawings that make the board a place: a compass rose, ships and sea creatures
  * on the water, a small landmark on the larger territories. None of them takes
- * a tap, and all of them are original line art.
+ * a tap or moves, and all of them are original line art.
  */
 
 const INK = '#0b1220';
@@ -70,7 +70,7 @@ function Ripples({ width }: { width: number }) {
 function Ship({ x, y, scale, flag }: Spot & { flag: string }) {
   return (
     <g transform={at({ x, y, scale })}>
-      <g className="board-bob">
+      <g>
         <path d="M-5 4V-17M7 4V-12" stroke={INK} strokeWidth={1.4} strokeLinecap="round" />
         <path d="M-4 -15C4 -12 4 -4 -4 -1Z" fill="#f8fafc" stroke={INK} strokeWidth={1} strokeLinejoin="round" />
         <path d="M-6 -14C-14 -10 -14 -4 -6 -2Z" fill="#e2e8f0" stroke={INK} strokeWidth={1} strokeLinejoin="round" />
@@ -87,7 +87,7 @@ function Ship({ x, y, scale, flag }: Spot & { flag: string }) {
 function Whale({ x, y, scale }: Spot) {
   return (
     <g transform={at({ x, y, scale })}>
-      <g className="board-spout">
+      <g>
         <path
           d="M-8 -9C-8 -15 -13 -16 -14 -12M-8 -9C-8 -15 -3 -16 -2 -12M-8 -9V-17"
           fill="none"
@@ -96,7 +96,7 @@ function Whale({ x, y, scale }: Spot) {
           strokeLinecap="round"
         />
       </g>
-      <g className="board-bob">
+      <g>
         <path
           d="M-17 3C-15 -8 4 -9 12 -2C15 -4 18 -7 21 -10C21 -4 20 0 15 3C8 8 -11 9 -17 3Z"
           fill="#64748b"
@@ -118,7 +118,7 @@ function SeaSerpent({ x, y, scale }: Spot) {
   const humps = 'M-30 9C-30 2 -27 -2 -24 -4M-19 9A6.5 8 0 0 1 -6 9M-1 9A6.5 9 0 0 1 12 9M17 9C17 -4 19 -11 25 -12';
   return (
     <g transform={at({ x, y, scale })}>
-      <g className="board-bob">
+      <g>
         <path d={humps} {...outline} />
         <path d={humps} {...body} />
         <ellipse cx={27} cy={-12.5} rx={5.2} ry={3.6} fill="#16a34a" stroke={INK} strokeWidth={1.1} />
@@ -126,19 +126,6 @@ function SeaSerpent({ x, y, scale }: Spot) {
         <path d="M32 -12l4 -1.2l-3.6 2.4" fill="none" stroke="#ef4444" strokeWidth={0.9} strokeLinecap="round" />
       </g>
       <Ripples width={70} />
-    </g>
-  );
-}
-
-function Cloud({ x, y, scale, slow }: Spot & { slow?: boolean }) {
-  return (
-    <g className={slow ? 'board-drift-slow' : 'board-drift'}>
-      <g transform={at({ x, y, scale })} fill="#ffffff" fillOpacity={0.16}>
-        <ellipse cx={0} cy={0} rx={34} ry={11} />
-        <ellipse cx={-14} cy={-8} rx={15} ry={10} />
-        <ellipse cx={8} cy={-11} rx={18} ry={13} />
-        <ellipse cx={26} cy={-4} rx={12} ry={8} />
-      </g>
     </g>
   );
 }
@@ -159,20 +146,6 @@ function SeaDecorImpl() {
 }
 
 export const SeaDecor = memo(SeaDecorImpl);
-
-/** Clouds that cross the whole board, over the land as well. */
-function SkyDecorImpl() {
-  return (
-    <g pointerEvents="none" data-testid="board-sky-decor">
-      <Cloud x={-120} y={150} scale={1.5} />
-      <Cloud x={-700} y={520} scale={1.9} slow />
-      <Cloud x={-1100} y={300} scale={1.2} />
-      <Cloud x={-1500} y={760} scale={1.6} slow />
-    </g>
-  );
-}
-
-export const SkyDecor = memo(SkyDecorImpl);
 
 const LANDMARK_PATHS: Record<string, string> = {
   pine: 'M0 -11L6 -2H3L8 6H1.5V11H-1.5V6H-8L-3 -2H-6Z',

@@ -19,8 +19,6 @@ const OUTLINE: Record<Exclude<TerritoryHighlight, 'none' | 'dimmed'>, string> = 
 interface ShapeProps {
   geometry: TerritoryGeometry;
   ownerColor: ArmyColor | null;
-  /** Owned by the viewer. */
-  mine: boolean;
   /** Dimmed: not a valid choice right now, or not in the snapshot at all. */
   faded: boolean;
   /** A tap does something right now. */
@@ -29,40 +27,19 @@ interface ShapeProps {
 }
 
 /**
- * The land of a territory, painted with the colour of the army that holds it.
- * The viewer's own territories carry a white band along the inside of their
- * border; the groove between territories is drawn by the board, over all of them.
+ * The land of a territory, painted flat with the colour of the army that holds
+ * it. The groove between territories is drawn by the board, over all of them.
  */
-function TerritoryShapeImpl({ geometry, ownerColor, mine, faded, interactive, onTap }: ShapeProps) {
-  const clipId = `territory-clip-${geometry.key}`;
+function TerritoryShapeImpl({ geometry, ownerColor, faded, interactive, onTap }: ShapeProps) {
   return (
-    <g className={cn('transition-opacity', faded && 'opacity-45')}>
-      <path
-        data-testid="territory-shape"
-        data-key={geometry.key}
-        d={geometry.pathD}
-        fill={armyHex(ownerColor)}
-        className={cn(interactive && 'cursor-pointer')}
-        onClick={() => onTap(geometry.key)}
-      />
-      {mine && (
-        <>
-          <clipPath id={clipId}>
-            <path d={geometry.pathD} />
-          </clipPath>
-          <path
-            d={geometry.pathD}
-            fill="none"
-            stroke="#ffffff"
-            strokeOpacity={0.92}
-            strokeWidth={9}
-            strokeLinejoin="round"
-            clipPath={`url(#${clipId})`}
-            pointerEvents="none"
-          />
-        </>
-      )}
-    </g>
+    <path
+      data-testid="territory-shape"
+      data-key={geometry.key}
+      d={geometry.pathD}
+      fill={armyHex(ownerColor)}
+      className={cn(interactive && 'cursor-pointer', faded && 'opacity-45')}
+      onClick={() => onTap(geometry.key)}
+    />
   );
 }
 
@@ -190,7 +167,7 @@ function TerritoryBadgeImpl({
       {!missing && (
         <g pointerEvents="none">
           {ring && <circle cx={x} cy={y} r={BADGE_RADIUS + 4.5} fill="none" stroke={ring} strokeWidth={3} />}
-          {/* A game piece: its shadow on the board, the piece, the shine on top. */}
+          {/* A game piece: its shadow on the board, then the piece. */}
           <circle cx={x + 1.5} cy={y + 3} r={BADGE_RADIUS + 1} fill="#020617" fillOpacity={0.55} />
           <circle
             cx={x}
@@ -200,7 +177,6 @@ function TerritoryBadgeImpl({
             stroke={mine ? '#ffffff' : '#14110a'}
             strokeWidth={mine ? 2.6 : 2}
           />
-          <ellipse cx={x} cy={y - 6.5} rx={9.5} ry={5} fill="#ffffff" fillOpacity={0.24} />
           <text
             x={x}
             y={y + 6}

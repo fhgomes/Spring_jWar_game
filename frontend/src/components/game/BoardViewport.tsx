@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Maximize2, Minus, Plus } from 'lucide-react';
+import { Expand, Maximize2, Minus, Plus, Shrink } from 'lucide-react';
 import { clamp } from '@/lib/utils';
 import { VIEWBOX } from './map-data';
 
@@ -42,17 +42,36 @@ interface Props {
   children: ReactNode;
   /** Board point (viewBox units) to centre on when the board first appears. */
   initialFocus?: { x: number; y: number } | null;
+  /**
+   * Bars laid over the top and the bottom of the board instead of taking room
+   * from it. The board scrolls clear of them, so nothing stays hidden.
+   */
+  top?: ReactNode;
+  bottom?: ReactNode;
 }
+
+interface Insets {
+  top: number;
+  bottom: number;
+}
+
+const NO_INSETS: Insets = { top: 0, bottom: 0 };
 
 /**
  * Pan/zoom container for the board. Panning is the browser's own touch
  * scrolling on both axes (`touch-action: pan-x pan-y`, so a tap is still a
  * click); zooming is done with the −/+ and "fit" buttons.
  */
-export function BoardViewport({ children, initialFocus }: Props) {
+export function BoardViewport({ children, initialFocus, top, bottom }: Props) {
   const { t } = useTranslation();
   const scrollerRef = useRef<HTMLDivElement>(null);
+  const topRef = useRef<HTMLDivElement>(null);
+  const bottomRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<Size | null>(null);
+  /** Height of the bars over the board. */
+  const [insets, setInsets] = useState<Insets>(NO_INSETS);
+  const insetsRef = useRef<Insets>(NO_INSETS);
+  const [fullscreen, setFullscreen] = useState(false);
   /** null = follow the default for the current container size. */
   const [userScale, setUserScale] = useState<number | null>(null);
   /** Board point to keep at the centre of the view after the next scale change. */
@@ -62,17 +81,39 @@ export function BoardViewport({ children, initialFocus }: Props) {
   useEffect(() => {
     const el = scrollerRef.current;
     if (!el) return;
-    const measure = () =>
+    const measure = () => {
+      const next = {
+        top: topRef.current?.offsetHeight ?? 0,
+        bottom: bottomRef.current?.offsetHeight ?? 0,
+      };
+      insetsRef.current = next;
+      setInsets((prev) => (prev.top === next.top && prev.bottom === next.bottom ? prev : next));
       setSize((prev) =>
         prev && prev.width === el.clientWidth && prev.height === el.clientHeight
           ? prev
           : { width: el.clientWidth, height: el.clientHeight },
       );
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(el);
+    if (topRef.current) observer.observe(topRef.current);
+    if (bottomRef.current) observer.observe(bottomRef.current);
     return () => observer.disconnect();
   }, []);
+
+  useEffect(() => {
+    const sync = () => setFullscreen(!!document.fullscreenElement);
+    sync();
+    document.addEventListener('fullscreenchange', sync);
+    return () => document.removeEventListener('fullscreenchange', sync);
+  }, []);
+
+  const toggleFullscreen = () => {
+    // Refused by the browser (no permission, not supported): the game goes on as it is.
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+    else void document.documentElement.requestFullscreen().catch(() => undefined);
+  };
 
   const fit = size ? fitScale(size) : 1;
   const minScale = Math.min(fit, MIN_COMFORT_SCALE);
@@ -81,8 +122,10 @@ export function BoardViewport({ children, initialFocus }: Props) {
   const centreOn = useCallback((point: { x: number; y: number }, atScale: number) => {
     const el = scrollerRef.current;
     if (!el) return;
+    // The middle of the view is the middle of what the bars leave uncovered.
+    const clear = el.clientHeight - insetsRef.current.top - insetsRef.current.bottom;
     el.scrollLeft = point.x * atScale - el.clientWidth / 2;
-    el.scrollTop = point.y * atScale - el.clientHeight / 2;
+    el.scrollTop = point.y * atScale - clear / 2;
   }, []);
 
   // First layout: centre on the viewer's territories (or the middle of the board).
@@ -91,6 +134,15 @@ export function BoardViewport({ children, initialFocus }: Props) {
     didInitialCentre.current = true;
     centreOn(initialFocus ?? { x: VIEWBOX.width / 2, y: VIEWBOX.height / 2 }, scale);
   }, [size, scale, initialFocus, centreOn]);
+
+  // The bar at the bottom grew or shrank (a panel opened or closed): move the board by as
+  // much, so that what was just above the bar stays just above it.
+  const lastBottom = useRef(0);
+  useLayoutEffect(() => {
+    const el = scrollerRef.current;
+    if (el && didInitialCentre.current) el.scrollTop += insets.bottom - lastBottom.current;
+    lastBottom.current = insets.bottom;
+  }, [insets.bottom]);
 
   // After a zoom: keep the same board point in the middle of the view.
   useLayoutEffect(() => {
@@ -102,9 +154,10 @@ export function BoardViewport({ children, initialFocus }: Props) {
   const zoomTo = (next: number) => {
     const el = scrollerRef.current;
     if (!el || !size) return;
+    const clear = el.clientHeight - insetsRef.current.top - insetsRef.current.bottom;
     pendingCentre.current = {
       x: (el.scrollLeft + el.clientWidth / 2) / scale,
-      y: (el.scrollTop + el.clientHeight / 2) / scale,
+      y: (el.scrollTop + clear / 2) / scale,
     };
     setUserScale(clamp(next, minScale, MAX_SCALE));
   };
@@ -120,15 +173,39 @@ export function BoardViewport({ children, initialFocus }: Props) {
         className="absolute inset-0 flex overflow-auto overscroll-contain"
         style={{ touchAction: 'pan-x pan-y', WebkitOverflowScrolling: 'touch' }}
       >
-        <div
-          className="m-auto shrink-0"
-          style={{ width: VIEWBOX.width * scale, height: VIEWBOX.height * scale }}
-        >
-          {size && children}
+        <div className="m-auto shrink-0" style={{ paddingTop: insets.top, paddingBottom: insets.bottom }}>
+          <div style={{ width: VIEWBOX.width * scale, height: VIEWBOX.height * scale }}>{size && children}</div>
         </div>
       </div>
 
-      <div className="pointer-events-none absolute bottom-2 right-2 flex flex-col gap-1.5">
+      {top && (
+        <div ref={topRef} data-testid="board-top" className="absolute inset-x-0 top-0 z-10">
+          {top}
+        </div>
+      )}
+      {bottom && (
+        <div ref={bottomRef} data-testid="board-bottom" className="absolute inset-x-0 bottom-0 z-10">
+          {bottom}
+        </div>
+      )}
+
+      <div
+        className="pointer-events-none absolute right-2 z-10 flex flex-col gap-1.5"
+        style={{ bottom: insets.bottom + 8 }}
+      >
+        {typeof document !== 'undefined' && document.fullscreenEnabled && (
+          <ZoomButton
+            testId="fullscreen-toggle"
+            label={fullscreen ? t('match.fullscreen_exit') : t('match.fullscreen_enter')}
+            onClick={toggleFullscreen}
+          >
+            {fullscreen ? (
+              <Shrink className="h-5 w-5" aria-hidden="true" />
+            ) : (
+              <Expand className="h-5 w-5" aria-hidden="true" />
+            )}
+          </ZoomButton>
+        )}
         <ZoomButton
           testId="zoom-in"
           label={t('match.zoom_in')}
@@ -179,7 +256,7 @@ function ZoomButton({
       title={label}
       disabled={disabled}
       onClick={onClick}
-      className="pointer-events-auto grid h-11 w-11 place-items-center rounded-full border border-table-600 bg-table-900/90 text-army-white shadow-soft transition-colors hover:bg-table-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-army-white disabled:opacity-40"
+      className="pointer-events-auto grid h-10 w-10 place-items-center rounded-full border border-table-600 bg-table-900/90 text-army-white shadow-soft transition-colors hover:bg-table-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-army-white disabled:opacity-40"
     >
       {children}
     </button>

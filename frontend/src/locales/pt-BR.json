@@ -207,6 +207,8 @@
     "zoom_out": "Afastar",
     "zoom_fit": "Ver o mapa inteiro",
     "zoom_default": "Voltar ao zoom de jogo",
+    "fullscreen_enter": "Tela cheia",
+    "fullscreen_exit": "Sair da tela cheia",
     "qty_less": "Menos um",
     "qty_more": "Mais um",
     "qty_all": "Tudo",
