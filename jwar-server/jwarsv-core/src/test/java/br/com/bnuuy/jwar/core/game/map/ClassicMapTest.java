@@ -116,6 +116,60 @@ class ClassicMapTest {
 		assertFalse(seen.isEmpty());
 	}
 
+	/**
+	 * The borders of the board, each pair once. The map on the screen is drawn from the same
+	 * list (frontend/scripts/build-map.py): a pair added or removed here changes the game and
+	 * has to change the drawing with it.
+	 */
+	private static final String BOARD_BORDERS = """
+		BRA-ARG BRA-PER BRA-VEN ARG-PER PER-VEN VEN-MEX MEX-CAL MEX-NVA CAL-NVA CAL-OTW CAL-VAN NVA-OTW NVA-LAB
+		VAN-OTW VAN-MAC VAN-ALA OTW-LAB OTW-MAC LAB-GRO GRO-MAC GRO-ISL MAC-ALA ISL-ENG ENG-ALE ENG-FRA ENG-SWD
+		ALE-FRA ALE-POL FRA-POL FRA-ARL FRA-EGY SWD-MOS POL-MOS POL-EGY POL-ORI MOS-OMK MOS-ARA MOS-ORI ARL-BRA
+		ARL-EGY ARL-SUD ARL-CON EGY-ORI EGY-SUD SUD-CON SUD-MAD SUD-ADS CON-ADS ADS-MAD AUS-SUM AUS-BOR AUS-NVG
+		NVG-BOR BOR-VIE SUM-IND VLD-ALA VLD-SIB VLD-CHI VLD-CHT VLD-JAP SIB-CHT SIB-DUD JAP-CHI CHT-DUD CHT-MON
+		CHT-CHI CHI-VIE CHI-IND CHI-ARA CHI-MON CHI-OMK VIE-IND IND-ARA IND-ORI ORI-ARA ARA-OMK OMK-MON OMK-DUD
+		MON-DUD
+		""";
+
+	@Test
+	@DisplayName("the borders are the 79 of the board, no more and no less")
+	void bordersAreTheOnesOfTheBoard() {
+		Set<String> expected = new HashSet<>();
+		for (String pair : BOARD_BORDERS.trim().split("\\s+")) {
+			String[] ends = pair.split("-");
+			expected.add(pairKey(EClassicCountries.valueOf(ends[0]), EClassicCountries.valueOf(ends[1])));
+		}
+		Set<String> actual = new HashSet<>();
+		for (EClassicCountries country : EClassicCountries.values()) {
+			for (EClassicCountries neighbor : CountriesBordersUtil.getBorders(country)) {
+				actual.add(pairKey(country, neighbor));
+			}
+		}
+		Set<String> missing = new HashSet<>(expected);
+		missing.removeAll(actual);
+		Set<String> extra = new HashSet<>(actual);
+		extra.removeAll(expected);
+
+		assertEquals(79, expected.size());
+		assertTrue(missing.isEmpty(), "borders of the board the engine does not know: " + missing);
+		assertTrue(extra.isEmpty(), "borders the board does not have: " + extra);
+	}
+
+	@Test
+	@DisplayName("Vancouver does not reach Greenland or Labrador, and New Guinea does not reach India")
+	void noBordersAcrossTheBoard() {
+		assertAll(
+			() -> assertFalse(CountriesBordersUtil.hasBorder(EClassicCountries.VAN, EClassicCountries.GRO)),
+			() -> assertFalse(CountriesBordersUtil.hasBorder(EClassicCountries.VAN, EClassicCountries.LAB)),
+			() -> assertFalse(CountriesBordersUtil.hasBorder(EClassicCountries.NVG, EClassicCountries.IND)),
+			() -> assertTrue(CountriesBordersUtil.hasBorder(EClassicCountries.NVG, EClassicCountries.BOR))
+		);
+	}
+
+	private static String pairKey(EClassicCountries a, EClassicCountries b) {
+		return a.compareTo(b) < 0 ? a + "-" + b : b + "-" + a;
+	}
+
 	private boolean safeHasBorder(EClassicCountries a, EClassicCountries b) {
 		try {
 			return CountriesBordersUtil.hasBorder(a, b);

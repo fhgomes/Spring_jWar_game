@@ -23,9 +23,9 @@ public final class CountriesBordersUtil {
 		BORDERS.put(MEX, List.of(VEN, CAL, NVA));
 		BORDERS.put(CAL, List.of(MEX, NVA, OTW, VAN));
 		BORDERS.put(NVA, List.of(MEX, OTW, CAL, LAB));
-		BORDERS.put(VAN, List.of(CAL, OTW, MAC, GRO, ALA));
+		BORDERS.put(VAN, List.of(CAL, OTW, MAC, ALA));
 		BORDERS.put(OTW, List.of(CAL, NVA, LAB, VAN, MAC));
-		BORDERS.put(LAB, List.of(VAN, GRO, OTW, NVA));
+		BORDERS.put(LAB, List.of(GRO, OTW, NVA));
 		BORDERS.put(GRO, List.of(MAC, LAB, ISL));
 		BORDERS.put(MAC, List.of(ALA, VAN, GRO, OTW));
 
@@ -48,7 +48,7 @@ public final class CountriesBordersUtil {
 
 		// Oceania
 		BORDERS.put(AUS, List.of(SUM, BOR, NVG));
-		BORDERS.put(NVG, List.of(IND, NVG, AUS));
+		BORDERS.put(NVG, List.of(BOR, AUS));
 		BORDERS.put(BOR, List.of(NVG, AUS, VIE));
 		BORDERS.put(SUM, List.of(AUS, IND));
 
