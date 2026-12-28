@@ -9,6 +9,7 @@ import br.com.bnuuy.jwar.core.game.domain.ClassicGamePlayer;
 import br.com.bnuuy.jwar.core.game.map.EClassicCountryCard;
 import br.com.bnuuy.jwar.core.game.utils.ExchangeCardsEvaluator;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
@@ -19,15 +20,15 @@ public class ClassicGameAttackResProcessor {
 	private static final String PLAYER_HAS_BEEN_ELIMINATED = "Player [%s] has been eliminated from the game by [%s]!";
 	private static final String TRANSFER_CARDS_FROM_ELIMINATED_PLAYER =
 		"Transferring [%d] cards from player [%s] to player [%s]";
-	private static final String RETURN_REMAINING_CARDS_TO_DECK = "Returning [%d] remaining cards to the deck";
+	private static final String PUT_REMAINING_CARDS_ASIDE = "Putting [%d] remaining cards aside";
 
 	private final Map<Integer, List<ClassicGameContinent>> continentOwners;
-	private final List<EClassicCountryCard> cardsDeck;
+	private final List<EClassicCountryCard> discardPile;
 
 	public ClassicGameAttackResProcessor(Map<Integer, List<ClassicGameContinent>> continentOwners,
-										 List<EClassicCountryCard> cardsDeck) {
+										 List<EClassicCountryCard> discardPile) {
 		this.continentOwners = continentOwners;
-		this.cardsDeck = cardsDeck;
+		this.discardPile = discardPile;
 	}
 
 	public AttackResultVO process(AttackResultVO result, ClassicGameCountry srcCountry, ClassicGameCountry tgtCountry) {
@@ -55,7 +56,8 @@ public class ClassicGameAttackResProcessor {
 	/**
 	 * Transfers cards from a defeated player to the attacking player.
 	 * If the attacking player would exceed the maximum number of cards,
-	 * only transfers enough cards to reach the maximum, and returns the rest to the deck.
+	 * only transfers enough cards to reach the maximum, drawn blindly (Manual §11), and puts
+	 * the rest aside.
 	 *
 	 * @param defeatedPlayer the player who was defeated
 	 * @param attackingPlayer the player who defeated them
@@ -72,14 +74,17 @@ public class ClassicGameAttackResProcessor {
 
 		int availableSlots = ClassicGameConstants.MAX_CARDS - attackingPlayer.getCardCount();
 		int cardsToTransfer = Math.min(availableSlots, defeatedPlayerCards.size());
+		if (cardsToTransfer < defeatedPlayerCards.size()) {
+			Collections.shuffle(defeatedPlayerCards);
+		}
 
 		for (int i = 0; i < cardsToTransfer; i++) {
 			attackingPlayer.addCard(defeatedPlayerCards.remove(0));
 		}
 
 		if (!defeatedPlayerCards.isEmpty()) {
-			log.info(format(RETURN_REMAINING_CARDS_TO_DECK, defeatedPlayerCards.size()));
-			cardsDeck.addAll(defeatedPlayerCards);
+			log.info(format(PUT_REMAINING_CARDS_ASIDE, defeatedPlayerCards.size()));
+			discardPile.addAll(defeatedPlayerCards);
 			defeatedPlayerCards.clear();
 		}
 

@@ -1,22 +1,18 @@
-import { useEffect, useState, type ComponentType } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Check, Circle, Sparkles, Square, Target, Triangle } from 'lucide-react';
+import { Check, Sparkles, Target } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/utils';
-import type { CardShape, CardSnapshot } from '@/types/api';
-
-const SHAPE_ICONS: Record<CardShape, ComponentType<{ className?: string }>> = {
-  CIRCLE: Circle,
-  TRIANGLE: Triangle,
-  SQUARE: Square,
-  JOKER: Sparkles,
-};
+import type { CardSnapshot } from '@/types/api';
+import { SHAPE_ICONS } from './card-shapes';
 
 /** An exchange is always exactly three cards. */
 const EXCHANGE_SIZE = 3;
 
 interface Props {
   objective: string | null | undefined;
+  /** Set while no objective ends the match yet: the first round in which one does. */
+  victoryFromRound: number | null;
   cards: CardSnapshot[];
   /** Engine keys of the territories the viewer owns (card + territory = bonus). */
   ownedCountryKeys: Set<string>;
@@ -37,6 +33,7 @@ interface Props {
  */
 export function ObjectiveCardsPanel({
   objective,
+  victoryFromRound,
   cards,
   ownedCountryKeys,
   mustExchange,
@@ -47,7 +44,7 @@ export function ObjectiveCardsPanel({
   onExchange,
 }: Props) {
   const { t } = useTranslation();
-  /** Indexes into `cards` (two jokers may share a code). */
+  /** Indexes into `cards`. */
   const [selected, setSelected] = useState<number[]>([]);
 
   // The hand changed (exchange, new card): any selection is void.
@@ -87,6 +84,11 @@ export function ObjectiveCardsPanel({
         >
           {objective || t('match.objective_unknown')}
         </p>
+        {victoryFromRound !== null && (
+          <p className="mt-1 text-xs text-table-200" data-testid="victory-lock">
+            {t('match.victory_from_round', { round: victoryFromRound })}
+          </p>
+        )}
       </section>
 
       <section aria-labelledby="cards-title">
@@ -116,8 +118,7 @@ export function ObjectiveCardsPanel({
               const isSelected = selected.includes(index);
               const owns = !!card.countryKey && ownedCountryKeys.has(card.countryKey);
               return (
-                // Index in the key: two jokers may share a code.
-                <li key={`${card.code}-${index}`}>
+                <li key={card.code}>
                   <button
                     type="button"
                     data-testid="card"
@@ -133,7 +134,9 @@ export function ObjectiveCardsPanel({
                         : 'border-table-600 bg-table-900 hover:bg-table-700',
                     )}
                   >
-                    <Icon className="h-6 w-6 shrink-0 text-army-white" />
+                    <Icon
+                      className={cn('h-6 w-6 shrink-0', card.shape === 'JOKER' ? 'text-army-yellow' : 'text-army-white')}
+                    />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-medium text-army-white">
                         {card.shape === 'JOKER'

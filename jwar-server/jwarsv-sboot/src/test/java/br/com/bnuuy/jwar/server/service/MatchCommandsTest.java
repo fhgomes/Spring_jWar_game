@@ -9,6 +9,7 @@ import static org.mockito.Mockito.verify;
 
 import br.com.bnuuy.jwar.core.exceptions.GameRulesException;
 import br.com.bnuuy.jwar.core.game.ClassicGame;
+import br.com.bnuuy.jwar.core.game.ClassicGameConstants;
 import br.com.bnuuy.jwar.core.game.domain.ClassicGameContinent;
 import br.com.bnuuy.jwar.core.game.domain.ClassicGameCountry;
 import br.com.bnuuy.jwar.core.game.domain.ClassicGamePlayer;
@@ -17,6 +18,7 @@ import br.com.bnuuy.jwar.core.game.map.EClassicCountries;
 import br.com.bnuuy.jwar.core.game.map.EClassicCountryCard;
 import br.com.bnuuy.jwar.core.game.utils.ClassicGameDist;
 import br.com.bnuuy.jwar.server.api.mapper.GameStateMapper;
+import br.com.bnuuy.jwar.server.dto.CardSnapshot;
 import br.com.bnuuy.jwar.server.dto.GameEventType;
 import br.com.bnuuy.jwar.server.dto.GameStateSnapshot;
 import br.com.bnuuy.jwar.server.dto.MatchLogEntry;
@@ -95,6 +97,38 @@ class MatchCommandsTest {
             .isInstanceOf(BadRequestException.class)
             .extracting(ex -> ((BadRequestException) ex).getCode())
             .isEqualTo("MUST_EXCHANGE");
+    }
+
+    @Test
+    @DisplayName("the end of a turn with a conquest tells the table that a card came, and only its owner which one")
+    void cardOfTheTurn() {
+        int seq = game.getCurrentPlayer();
+        game.setTurnPhase(ClassicGameConstants.TURN_PHASE_MOVE);
+        game.setHasConqueredCountryThisTurn(true);
+        assertThat(snapshotOf(seq).cardEarned()).isTrue();
+
+        commands.endPhase(session, seq);
+
+        GameStateSnapshot mine = snapshotOf(seq);
+        assertThat(mine.lastTurnCard().outcome()).isEqualTo("DRAWN");
+        assertThat(mine.lastTurnCard().card()).isEqualTo(mine.myCards().get(0));
+        assertThat(mine.cardEarned()).isFalse();
+        assertThat(snapshotOf(game.getCurrentPlayer()).lastTurnCard()).isNull();
+        assertThat(mapper.toSnapshot(session, null).lastTurnCard()).isNull();
+        assertThat(session.logEntries()).anyMatch(entry -> entry.text().endsWith(" ganhou uma carta."));
+    }
+
+    @Test
+    @DisplayName("a joker goes to the screen with its own code, no country and shape JOKER")
+    void jokerInTheSnapshot() {
+        int seq = game.getCurrentPlayer();
+        game.getPlayer(seq).addCard(EClassicCountryCard.JOKER_2);
+
+        assertThat(snapshotOf(seq).myCards()).containsExactly(new CardSnapshot(102, null, null, "JOKER"));
+    }
+
+    private GameStateSnapshot snapshotOf(int seq) {
+        return mapper.toSnapshot(session, session.userIdOf(seq));
     }
 
     @Test

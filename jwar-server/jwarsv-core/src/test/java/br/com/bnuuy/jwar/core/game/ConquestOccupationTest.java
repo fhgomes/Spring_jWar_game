@@ -122,6 +122,7 @@ class ConquestOccupationTest {
 	void occupyingCanWin() {
 		ClassicGamePlayer player = game.getPlayer(seq);
 		player.assignObjective(EObjectiveCard.CONQUER_18_TERRITORIES_2_TROOPS);
+		game.setRound(ClassicGameConstants.FIRST_VICTORY_ROUND);
 		for (ClassicGameCountry country : List.copyOf(game.getCountries())) {
 			if (player.getOwnedCountries().size() < 17 && country.getOwner() != player && country != target) {
 				country.changeOwner(player, player.getColor());

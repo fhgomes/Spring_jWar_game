@@ -36,7 +36,7 @@ class ClassicGameAttackResProcessorTest {
 	private ClassicGamePlayer defender;
 	private ClassicGameContinent southAmerica;
 	private Map<Integer, List<ClassicGameContinent>> continentOwners;
-	private List<EClassicCountryCard> deck;
+	private List<EClassicCountryCard> discardPile;
 	private ClassicGameAttackResProcessor processor;
 
 	@BeforeEach
@@ -47,8 +47,8 @@ class ClassicGameAttackResProcessorTest {
 		defender.assignObjective(EObjectiveCard.CONQUER_OCEANIA_ASIA);
 		southAmerica = new ClassicGameContinent(EClassicContinents.AMS);
 		continentOwners = new HashMap<>();
-		deck = new ArrayList<>();
-		processor = new ClassicGameAttackResProcessor(continentOwners, deck);
+		discardPile = new ArrayList<>();
+		processor = new ClassicGameAttackResProcessor(continentOwners, discardPile);
 	}
 
 	@Nested
@@ -133,6 +133,24 @@ class ClassicGameAttackResProcessorTest {
 
 			assertEquals(List.of(EClassicCountryCard.MEX, EClassicCountryCard.CAL), attacker.getCards());
 			assertTrue(defender.getCards().isEmpty());
+		}
+
+		@Test
+		@DisplayName("a hand that would pass five cards stops there, and the rest is put aside")
+		void inheritedHandStopsAtFive() {
+			ClassicGameCountry src = country(EClassicCountries.ARG, attacker, 3);
+			ClassicGameCountry tgt = country(EClassicCountries.BRA, defender, 1);
+			List.of(EClassicCountryCard.PER, EClassicCountryCard.VEN, EClassicCountryCard.ALA)
+				.forEach(attacker::addCard);
+			List.of(EClassicCountryCard.MEX, EClassicCountryCard.CAL, EClassicCountryCard.JOKER_1)
+				.forEach(defender::addCard);
+
+			processor.process(roll(src, tgt, new int[] {6, 5}, new int[] {1}, 0, 1), src, tgt);
+
+			assertEquals(5, attacker.getCardCount());
+			assertTrue(defender.getCards().isEmpty());
+			assertEquals(1, discardPile.size());
+			assertFalse(attacker.getCards().contains(discardPile.get(0)));
 		}
 
 		@Test

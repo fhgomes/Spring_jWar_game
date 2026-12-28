@@ -10,6 +10,7 @@ import br.com.bnuuy.jwar.core.game.domain.AttackResultVO;
 import br.com.bnuuy.jwar.core.game.domain.ClassicGameCountry;
 import br.com.bnuuy.jwar.core.game.domain.ClassicGamePlayer;
 import br.com.bnuuy.jwar.core.game.domain.PendingConquestVO;
+import br.com.bnuuy.jwar.core.game.domain.TurnCardVO;
 import br.com.bnuuy.jwar.server.api.mapper.GameStateMapper;
 import br.com.bnuuy.jwar.server.dto.GameEventType;
 import br.com.bnuuy.jwar.server.dto.GameStateSnapshot;
@@ -158,6 +159,8 @@ public class MatchCommands {
             int roundBefore = game.getRound();
             Map<Integer, CountryChange> boardBefore = session.board();
 
+            TurnCardVO cardBefore = game.getPlayer(seq).getLastTurnCard();
+
             T result = command.apply(game);
             Play played = play.apply(result);
             if (played != null) {
@@ -165,6 +168,11 @@ public class MatchCommands {
             }
 
             boolean turnChanged = game.getCurrentPlayer() != playerBefore || game.getRound() != roundBefore;
+            // Everybody sees that a card was drawn; only its owner sees which one.
+            TurnCardVO turnCard = game.getPlayer(seq).getLastTurnCard();
+            if (turnCard != cardBefore && turnCard.outcome() == TurnCardVO.EOutcome.DRAWN) {
+                session.log(session.nameOf(seq) + " ganhou uma carta.");
+            }
             afterCommand(session, turnChanged ? GameEventType.TURN_CHANGED : eventType, turnChanged);
             return result;
         } finally {

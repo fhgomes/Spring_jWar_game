@@ -41,6 +41,8 @@ public class CardExchangeState {
         // Update the prize for the next exchange
         if (currentPrize < ClassicGameConstants.EXCHANGE_INCREMENT_THRESHOLD) {
             currentPrize += ClassicGameConstants.EXCHANGE_INCREMENT_UNTIL_THRESHOLD;
+        } else if (currentPrize == ClassicGameConstants.EXCHANGE_INCREMENT_THRESHOLD) {
+            currentPrize = ClassicGameConstants.EXCHANGE_TROOPS_PAST_THRESHOLD;
         } else {
             currentPrize += ClassicGameConstants.EXCHANGE_INCREMENT_AFTER_THRESHOLD;
         }

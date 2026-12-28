@@ -19,6 +19,7 @@ public record GameStateSnapshot(
     UUID currentTurnUserId,
     String currentPhase,
     int round,
+    int firstVictoryRound,
     List<PlayerSnapshot> players,
     List<CountrySnapshot> countries,
     List<ContinentSnapshot> continents,
@@ -34,5 +35,7 @@ public record GameStateSnapshot(
     @JsonInclude(JsonInclude.Include.NON_NULL) Integer troopsToDeploy,
     @JsonInclude(JsonInclude.Include.NON_NULL) Boolean mustExchange,
     @JsonInclude(JsonInclude.Include.NON_NULL) Boolean canExchange,
-    @JsonInclude(JsonInclude.Include.NON_NULL) Integer exchangePrize
+    @JsonInclude(JsonInclude.Include.NON_NULL) Integer exchangePrize,
+    @JsonInclude(JsonInclude.Include.NON_NULL) Boolean cardEarned,
+    @JsonInclude(JsonInclude.Include.NON_NULL) TurnCardSnapshot lastTurnCard
 ) {}

@@ -23,6 +23,8 @@ public class ClassicGamePlayer {
 
 	@Setter
 	private boolean canExchangeCards;
+	/** What the end of the last turn of this player brought; null before the first one ends. */
+	private TurnCardVO lastTurnCard;
 
 	/** Who took this player's last territory; null while the player is still in the match. */
 	private ClassicGamePlayer eliminatedBy;
@@ -59,6 +61,10 @@ public class ClassicGamePlayer {
 
 	public void markEliminatedBy(ClassicGamePlayer conqueror) {
 		this.eliminatedBy = conqueror;
+	}
+
+	public void recordTurnCard(TurnCardVO turnCard) {
+		this.lastTurnCard = turnCard;
 	}
 
 	public void addTroops(int newTroops) {

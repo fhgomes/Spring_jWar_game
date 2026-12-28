@@ -12,6 +12,7 @@ import br.com.bnuuy.jwar.core.game.domain.ClassicGameContinent;
 import br.com.bnuuy.jwar.core.game.domain.ClassicGameCountry;
 import br.com.bnuuy.jwar.core.game.domain.ClassicGamePlayer;
 import br.com.bnuuy.jwar.core.game.domain.PendingConquestVO;
+import br.com.bnuuy.jwar.core.game.domain.TurnCardVO;
 import br.com.bnuuy.jwar.core.game.map.EClassicCountryCard;
 import br.com.bnuuy.jwar.core.game.map.EGameColors;
 import br.com.bnuuy.jwar.core.game.map.EObjectiveCard;
@@ -55,6 +56,9 @@ public class ClassicGame {
 
 	// Country cards deck
 	private final List<EClassicCountryCard> cardsDeck;
+
+	/** Cards already exchanged, out of the match until the deck runs out (Manual §10.5). */
+	private final List<EClassicCountryCard> discardPile;
 
 	// Flag to track if the current player has conquered a country during their turn
 	@Getter
@@ -113,6 +117,7 @@ public class ClassicGame {
 		this.continentOwners = new HashMap<>();
 		this.playersByColor = new HashMap<>();
 		this.cardsDeck = new ArrayList<>();
+		this.discardPile = new ArrayList<>();
 		this.hasConqueredCountryThisTurn = false;
 		this.cardExchangeState = new CardExchangeState();
 		this.round = 0;
@@ -133,15 +138,16 @@ public class ClassicGame {
 
 		// Initialize and shuffle the country cards deck
 		classicGameDist.initializeRoundCardsDeck(cardsDeck);
+		discardPile.clear();
 
 		// Initialize the end game evaluator
 		endGameEvaluator = new EndGameEvaluator(continentOwners, playersByColor);
 
 		// Initialize attack result processor
-		attackResProcessor = new ClassicGameAttackResProcessor(continentOwners, cardsDeck);
+		attackResProcessor = new ClassicGameAttackResProcessor(continentOwners, discardPile);
 
 		// Initialize the card exchange evaluator
-		exchangeCardsEvaluator = new ExchangeCardsEvaluator(countries, cardsDeck, cardExchangeState);
+		exchangeCardsEvaluator = new ExchangeCardsEvaluator(countries, discardPile, cardExchangeState);
 
 		// Initialize continents using the distributor
 		classicGameDist.initializeContinents(continents);
@@ -179,20 +185,35 @@ public class ClassicGame {
 
 		// Check if the current player has won at the end of their turn
 		ClassicGamePlayer currentPlayerObj = players.get(currentPlayer);
-		if (endGameEvaluator.hasPlayerWon(currentPlayerObj)) {
+		if (hasWon(currentPlayerObj)) {
 			log.info(format("Player [%s] has won the game by completing their objective at the end of their turn!",
 				currentPlayerObj.getNickName()));
 			finishMatch(currentPlayerObj);
 			return;
 		}
 
-		// Manual §9: one card per turn in which at least one territory was conquered
-		if (hasConqueredCountryThisTurn && !cardsDeck.isEmpty()) {
-			classicGameDist.drawCardForPlayer(cardsDeck, currentPlayerObj);
-		}
+		currentPlayerObj.recordTurnCard(cardOfTheTurn(currentPlayerObj));
 
 		setNextPlayer();
 		startTurn();
+	}
+
+	/** Manual §9: one card per turn in which at least one territory was conquered. */
+	private TurnCardVO cardOfTheTurn(ClassicGamePlayer player) {
+		if (!hasConqueredCountryThisTurn) {
+			return new TurnCardVO(round, TurnCardVO.EOutcome.NO_CONQUEST, null);
+		}
+		EClassicCountryCard card = classicGameDist.drawCardForPlayer(cardsDeck, discardPile, player);
+		return new TurnCardVO(round,
+			card == null ? TurnCardVO.EOutcome.HAND_FULL : TurnCardVO.EOutcome.DRAWN, card);
+	}
+
+	/**
+	 * The objective only wins from {@link ClassicGameConstants#FIRST_VICTORY_ROUND} on. Completed
+	 * before that, it wins at the end of the first turn of that round in which it still holds.
+	 */
+	private boolean hasWon(ClassicGamePlayer player) {
+		return round >= ClassicGameConstants.FIRST_VICTORY_ROUND && endGameEvaluator.hasPlayerWon(player);
 	}
 
 	/**
@@ -302,6 +323,16 @@ public class ClassicGame {
 			&& player.hasMaxCards();
 	}
 
+	/** Whether the turn the player is in already earned the card that comes at its end. */
+	public boolean isCardEarned(int playerSeq) {
+		ClassicGamePlayer player = players.get(playerSeq);
+		return player != null
+			&& matchStatus == MatchStatus.IN_PROGRESS
+			&& playerSeq == currentPlayer
+			&& hasConqueredCountryThisTurn
+			&& !player.hasMaxCards();
+	}
+
 	/** The objective as it applies to the player right now, in PT-BR. */
 	public String describeObjective(ClassicGamePlayer player) {
 		if (endGameEvaluator == null) {
@@ -394,7 +425,7 @@ public class ClassicGame {
 		if (attackRes.isConquered()) {
 			hasConqueredCountryThisTurn = true;
 
-			if (endGameEvaluator.hasPlayerWon(attackingPlayer)) {
+			if (hasWon(attackingPlayer)) {
 				log.info(format("Player [%s] has won the game by completing their objective after conquering [%s]!",
 					attackingPlayer.getNickName(), tgtCountry.getCountry().getName()));
 				finishMatch(attackingPlayer);
@@ -438,7 +469,7 @@ public class ClassicGame {
 		tgtCountry.addTroops(extraTroops);
 
 		ClassicGamePlayer player = tgtCountry.getOwner();
-		if (endGameEvaluator.hasPlayerWon(player)) {
+		if (hasWon(player)) {
 			log.info(format("Player [%s] has won the game by completing their objective after occupying [%s]!",
 				player.getNickName(), tgtCountry.getCountry().getName()));
 			finishMatch(player);

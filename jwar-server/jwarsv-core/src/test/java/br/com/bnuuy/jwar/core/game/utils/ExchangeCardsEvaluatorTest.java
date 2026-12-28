@@ -44,13 +44,13 @@ class ExchangeCardsEvaluatorTest {
     private CardExchangeState cardExchangeState;
 
     private Map<Integer, ClassicGameCountry> countries;
-    private List<EClassicCountryCard> cardsDeck;
+    private List<EClassicCountryCard> discardPile;
     private ExchangeCardsEvaluator exchangeCardsEvaluator;
 
     @BeforeEach
     void setUp() {
         countries = new HashMap<>();
-        cardsDeck = new ArrayList<>();
+        discardPile = new ArrayList<>();
 
         // Setup mock country
         when(mockCountry.getCountry()).thenReturn(mockEClassicCountry);
@@ -59,7 +59,7 @@ class ExchangeCardsEvaluatorTest {
 
         countries.put(1, mockCountry);
 
-        exchangeCardsEvaluator = new ExchangeCardsEvaluator(countries, cardsDeck, cardExchangeState);
+        exchangeCardsEvaluator = new ExchangeCardsEvaluator(countries, discardPile, cardExchangeState);
     }
 
     @Test
@@ -145,7 +145,7 @@ class ExchangeCardsEvaluatorTest {
         // Then
         assertEquals(4, troopsGained);
         verify(player).addTroops(4);
-        assertEquals(3, cardsDeck.size()); // Cards should be returned to the deck
+        assertEquals(3, discardPile.size()); // Cards should be put aside
     }
 
     @Test
@@ -172,7 +172,7 @@ class ExchangeCardsEvaluatorTest {
         // Then
         assertEquals(6, troopsGained);
         verify(player).addTroops(6);
-        assertEquals(3, cardsDeck.size()); // Cards should be returned to the deck
+        assertEquals(3, discardPile.size()); // Cards should be put aside
     }
 
     @Test
@@ -199,7 +199,7 @@ class ExchangeCardsEvaluatorTest {
         // Then
         assertEquals(15, troopsGained);
         verify(player).addTroops(15);
-        assertEquals(3, cardsDeck.size()); // Cards should be returned to the deck
+        assertEquals(3, discardPile.size()); // Cards should be put aside
     }
 
     @Test
@@ -234,7 +234,7 @@ class ExchangeCardsEvaluatorTest {
         assertEquals(4, troopsGained);
         verify(player).addTroops(4);
         verify(mockCountry).addTroops(ClassicGameConstants.COUNTRY_BONUS_TROOPS);
-        assertEquals(3, cardsDeck.size()); // Cards should be returned to the deck
+        assertEquals(3, discardPile.size()); // Cards should be put aside
     }
 
     @Test
@@ -265,6 +265,6 @@ class ExchangeCardsEvaluatorTest {
         assertEquals(4, troopsGained);
         verify(player).addTroops(4);
         verify(mockCountry, never()).addTroops(anyInt());
-        assertEquals(3, cardsDeck.size()); // Cards should be returned to the deck
+        assertEquals(3, discardPile.size()); // Cards should be put aside
     }
 }

@@ -7,6 +7,7 @@ import br.com.bnuuy.jwar.core.game.domain.ClassicGameContinent;
 import br.com.bnuuy.jwar.core.game.domain.ClassicGameCountry;
 import br.com.bnuuy.jwar.core.game.domain.ClassicGamePlayer;
 import br.com.bnuuy.jwar.core.game.domain.PendingConquestVO;
+import br.com.bnuuy.jwar.core.game.domain.TurnCardVO;
 import br.com.bnuuy.jwar.core.game.map.CountriesBordersUtil;
 import br.com.bnuuy.jwar.core.game.map.EClassicCountries;
 import br.com.bnuuy.jwar.core.game.map.EClassicCountryCard;
@@ -19,6 +20,7 @@ import br.com.bnuuy.jwar.server.dto.CountrySnapshot;
 import br.com.bnuuy.jwar.server.dto.GameStateSnapshot;
 import br.com.bnuuy.jwar.server.dto.PendingConquestSnapshot;
 import br.com.bnuuy.jwar.server.dto.PlayerSnapshot;
+import br.com.bnuuy.jwar.server.dto.TurnCardSnapshot;
 import br.com.bnuuy.jwar.server.service.MatchSession;
 import br.com.bnuuy.jwar.server.service.MatchSession.PlayerInfo;
 import java.util.Comparator;
@@ -89,6 +91,7 @@ public class GameStateMapper {
             session.currentTurnUserId(),
             phaseToString(game.getTurnPhase()),
             game.getRound(),
+            ClassicGameConstants.FIRST_VICTORY_ROUND,
             players,
             countries,
             continents,
@@ -104,8 +107,16 @@ public class GameStateMapper {
             me == null ? null : game.getTroopsToDeploy(me.getPlaySeq()),
             me == null ? null : game.mustExchangeCards(me.getPlaySeq()),
             me == null ? null : !ExchangeCardsEvaluator.findExchangeableCards(me.getCards()).isEmpty(),
-            me == null ? null : game.getCardExchangeState().getCurrentPrize()
+            me == null ? null : game.getCardExchangeState().getCurrentPrize(),
+            me == null ? null : game.isCardEarned(me.getPlaySeq()),
+            me == null ? null : toTurnCard(me.getLastTurnCard())
         );
+    }
+
+    private TurnCardSnapshot toTurnCard(TurnCardVO turnCard) {
+        return turnCard == null ? null
+            : new TurnCardSnapshot(turnCard.round(), turnCard.outcome().name(),
+                turnCard.card() == null ? null : toCard(turnCard.card()));
     }
 
     private PendingConquestSnapshot toPendingConquest(PendingConquestVO conquest) {
@@ -147,12 +158,11 @@ public class GameStateMapper {
         );
     }
 
-    /** The engine has no jokers yet; when it does, they come here with no country and shape JOKER. */
     private CardSnapshot toCard(EClassicCountryCard card) {
         return new CardSnapshot(
-            card.getCountry().getCode(),
-            card.getCountry().name(),
-            card.getCountry().getName(),
+            card.getCode(),
+            card.isJoker() ? null : card.getCountry().name(),
+            card.isJoker() ? null : card.getCountry().getName(),
             card.getShape().name()
         );
     }

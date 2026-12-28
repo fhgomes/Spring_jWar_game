@@ -7,7 +7,8 @@ import lombok.Getter;
 
 /**
  * Represents the country cards in the Classic War game.
- * Each card is associated with a country and has a shape (Triangle, Circle, or Square).
+ * Each card is associated with a country and has a shape (Triangle, Circle, or Square), except
+ * for the two jokers, which have no country and stand for any shape.
  */
 @Getter
 public enum EClassicCountryCard {
@@ -63,33 +64,56 @@ public enum EClassicCountryCard {
     DUD(EClassicCountries.DUD, ECardShape.SQUARE),
     CHT(EClassicCountries.CHT, ECardShape.TRIANGLE),
     VLD(EClassicCountries.VLD, ECardShape.CIRCLE),
-    IND(EClassicCountries.IND, ECardShape.SQUARE);
+    IND(EClassicCountries.IND, ECardShape.SQUARE),
 
-    private static final String NO_CARD_FOR_CODE = "Não existe carta para o território de código [%d]";
+    // Coringas
+    JOKER_1(101),
+    JOKER_2(102);
+
+    private static final String NO_CARD_FOR_CODE = "Não existe carta de código [%d]";
     private static final String NO_CARD_FOR_COUNTRY = "No card found for country: [%s]";
 
+    /** Identifies the card: the code of its country or, for a joker, a code no country uses. */
+    private final int code;
+    /** Null for a joker. */
     private final EClassicCountries country;
     private final ECardShape shape;
 
     EClassicCountryCard(EClassicCountries country, ECardShape shape) {
+        this.code = country.getCode();
         this.country = country;
         this.shape = shape;
     }
 
+    EClassicCountryCard(int jokerCode) {
+        this.code = jokerCode;
+        this.country = null;
+        this.shape = ECardShape.JOKER;
+    }
+
+    public boolean isJoker() {
+        return shape == ECardShape.JOKER;
+    }
+
+    /** Name of the country or, for a joker, of the joker itself, in PT-BR. */
+    public String getName() {
+        return isJoker() ? shape.getDescription() : country.getName();
+    }
+
     /**
-     * Gets the country card by country code.
+     * Gets the card by its code.
      *
-     * @param countryCode the country code
-     * @return the country card
-     * @throws GameRulesException if no card is found for the given country code
+     * @param code the code of the card
+     * @return the card
+     * @throws GameRulesException if there is no card with the given code
      */
-    public static EClassicCountryCard getByCountryCode(int countryCode) {
+    public static EClassicCountryCard getByCode(int code) {
         for (EClassicCountryCard card : values()) {
-            if (card.getCountry().getCode() == countryCode) {
+            if (card.code == code) {
                 return card;
             }
         }
-        throw new GameRulesException(format(NO_CARD_FOR_CODE, countryCode));
+        throw new GameRulesException(format(NO_CARD_FOR_CODE, code));
     }
 
     /**

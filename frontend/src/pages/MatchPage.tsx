@@ -22,6 +22,7 @@ import { ActionLog } from '@/components/game/ActionLog';
 import { MoveOverlay } from '@/components/game/MoveOverlay';
 import { ReplayPanel } from '@/components/game/ReplayPanel';
 import { TurnBanner } from '@/components/game/TurnBanner';
+import { CardNotice, type CardNews } from '@/components/game/CardNotice';
 import { EndGameModal } from '@/components/game/EndGameModal';
 import { TERRITORY_BY_KEY, matchCountries } from '@/components/game/map-data';
 import type { TerritoryHighlight } from '@/components/game/TerritoryNode';
@@ -65,6 +66,7 @@ export default function MatchPage() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [endGameDismissed, setEndGameDismissed] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [cardNews, setCardNews] = useState<CardNews | null>(null);
   const pendingRef = useRef(false);
   const rollCounter = useRef(0);
 
@@ -228,6 +230,20 @@ export default function MatchPage() {
     if (mustExchange) setDrawerOpen(true);
   }, [mustExchange]);
 
+  // The viewer's turn is over: say which card came, or that none did. What was already there
+  // when the page opened is old news.
+  const newsRound = useRef<number | null>(null);
+  useEffect(() => {
+    if (!data) return;
+    const turnCard = data.lastTurnCard;
+    const round = turnCard?.round ?? 0;
+    if (turnCard && newsRound.current !== null && round > newsRound.current) {
+      setCardNews({ ...turnCard, handSize: data.myCards?.length ?? 0, canExchange: !!data.canExchange });
+    }
+    newsRound.current = Math.max(round, newsRound.current ?? 0);
+  }, [data]);
+  const closeCardNews = useCallback(() => setCardNews(null), []);
+
   // A short buzz when the turn comes back to the viewer (phones).
   const wasMyTurn = useRef(false);
   useEffect(() => {
@@ -291,7 +307,14 @@ export default function MatchPage() {
       }),
     );
     if (!response) return;
+    const inherited = (response.state.myCards?.length ?? 0) - (snapshot?.myCards?.length ?? 0);
     applySnapshot(response.state);
+    if (response.result.playerDestroyed && inherited > 0) {
+      toast({
+        variant: 'success',
+        title: t('match.cards_inherited', { count: inherited, name: defenderName ?? '…' }),
+      });
+    }
     rollCounter.current += 1;
     setAttackOutcome({
       result: response.result,
@@ -504,6 +527,15 @@ export default function MatchPage() {
     source.troops >= 2 &&
     target.ownerUserId !== viewerId;
 
+  /** What to expect at the end of the viewer's turn. */
+  const cardHint = snapshot.cardEarned
+    ? t('match.hint.card_earned')
+    : (snapshot.myCards?.length ?? 0) >= 5
+      ? t('match.hint.card_hand_full')
+      : t(phase === 'ATTACK' ? 'match.hint.card_to_earn' : 'match.hint.card_missed');
+  /** A trade is possible but not mandatory: easy to miss, the cards are out of sight. */
+  const canTrade = isMyTurn && phase === 'ADD' && !mustExchange && !!snapshot.canExchange;
+
   /** Text of the dock when no panel is open. */
   const hint = ((): string => {
     if (finished) {
@@ -515,7 +547,9 @@ export default function MatchPage() {
     if (mustExchange) return t('match.blocked.must_exchange');
     if (phase === 'ADD') {
       if (troopsToDeploy > 0) {
-        const base = t('match.hint.add', { count: troopsToDeploy });
+        const base = canTrade
+          ? t('match.hint.can_trade', { count: snapshot.exchangePrize ?? 0 })
+          : t('match.hint.add', { count: troopsToDeploy });
         if (boundTroops.length === 0) return base;
         const bound = boundTroops
           .map((c) => t('match.hint.add_bound_item', { count: c.troopsPending ?? 0, continent: c.name }))
@@ -525,12 +559,12 @@ export default function MatchPage() {
       return snapshot.round <= 1 ? t('match.hint.add_done_first_round') : t('match.hint.add_done');
     }
     if (phase === 'ATTACK') {
-      if (!source) return t('match.hint.attack');
+      if (!source) return `${cardHint} ${t('match.hint.attack')}`;
       return validTargets.size > 0
         ? t('match.hint.attack_pick_target', { country: source.name })
         : t('match.hint.attack_no_targets', { country: source.name });
     }
-    if (!source) return t('match.hint.move');
+    if (!source) return `${cardHint} ${t('match.hint.move')}`;
     return validTargets.size > 0
       ? t('match.hint.move_pick_target', { country: source.name })
       : t('match.hint.move_no_targets', { country: source.name });
@@ -619,9 +653,9 @@ export default function MatchPage() {
               {t('match.replay.resume')}
             </Button>
           )}
-          {mustExchange && (
+          {(mustExchange || canTrade) && layout !== 'desktop' && (
             <Button className="shrink-0" onClick={() => setDrawerOpen(true)} data-testid="dock-exchange">
-              {t('match.open_cards')}
+              {t(mustExchange ? 'match.open_cards' : 'match.trade_cards')}
             </Button>
           )}
           {isMyTurn && source && !mustExchange && (
@@ -652,6 +686,7 @@ export default function MatchPage() {
   const objectiveCards = isPlayer ? (
     <ObjectiveCardsPanel
       objective={snapshot.myObjective}
+      victoryFromRound={snapshot.round < snapshot.firstVictoryRound ? snapshot.firstVictoryRound : null}
       cards={snapshot.myCards ?? []}
       ownedCountryKeys={ownedCountryKeys}
       mustExchange={mustExchange}
@@ -696,6 +731,7 @@ export default function MatchPage() {
           {!finished && (
             <TurnBanner announceKey={bannerKey} title={banner.title} detail={banner.detail} mine={isMyTurn} />
           )}
+          {cardNews && !finished && <CardNotice news={cardNews} onClose={closeCardNews} />}
           {/*
             Remounted per layout so the default zoom follows the new shape of the screen.
             On a phone held upright the board takes everything under the header: the players,

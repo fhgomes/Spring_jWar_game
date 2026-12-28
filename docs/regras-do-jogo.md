@@ -360,7 +360,10 @@ impressa no tabuleiro.
 | 1ª da partida | 4 |
 | 2ª            | 6 |
 | 3ª            | 8 |
-| …             | (e assim sucessivamente) |
+| 4ª            | 10 |
+| 5ª            | 12 |
+| 6ª            | 15 |
+| 7ª em diante  | 5 a mais que a anterior (20, 25, 30…) |
 
 > Essa sequência **não é por jogador** — é **cumulativa** de todas as
 > trocas ocorridas no jogo.

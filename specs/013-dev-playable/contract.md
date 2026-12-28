@@ -115,6 +115,7 @@ rodada 5, quase sempre por 24 territórios ou continentes. Com 5 na mesa a media
   "currentTurnUserId": "uuid",
   "currentPhase": "ADD",              // ADD | ATTACK | MOVE
   "round": 3,                         // rodada, começa em 1
+  "firstVictoryRound": 4,             // antes desta rodada o objetivo não encerra a partida
   "players": [
     { "userId": "uuid", "displayName": "Fernando", "color": "RED", "seq": 1,
       "bot": false, "troopsAvailable": 5, "cardCount": 2, "territoryCount": 14, "eliminated": false }
@@ -141,7 +142,10 @@ rodada 5, quase sempre por 24 territórios ou continentes. Com 5 na mesa a media
   "troopsToDeploy": 5,                // tropas que quem chama ainda tem a colocar (geral + bônus de continente)
   "mustExchange": false,              // true com 5 cartas na mão na fase ADD do próprio turno
   "canExchange": true,                // existe ao menos uma troca válida na mão
-  "exchangePrize": 4                  // tropas da próxima troca
+  "exchangePrize": 4,                 // tropas da próxima troca
+  "cardEarned": true,                 // o turno em curso já garantiu a carta que vem no fim dele
+  "lastTurnCard": { "round": 3, "outcome": "DRAWN", "card": { /* como em myCards */ } }
+                                      // último turno encerrado por quem chama: DRAWN | NO_CONQUEST | HAND_FULL; "card" só em DRAWN
 }
 ```
 
@@ -171,3 +175,9 @@ tiver vantagem, move e passa a vez. Um bot nunca trava a partida: qualquer erro 
 - Objetivo "destruir o exército X": vence quem eliminar X; se X for a própria cor, não estiver na partida ou
   for eliminado por outro jogador, o objetivo vira "conquistar 24 territórios".
 - Na primeira rodada só se colocam exércitos (sem ataque nem movimento), como no manual.
+- O baralho tem 44 cartas: 42 territórios e 2 coringas (códigos 101 e 102). O coringa vale por qualquer figura.
+- As trocas valem 4, 6, 8, 10, 12, 15, 20, 25… exércitos, somando as trocas de todos os jogadores.
+- Cartas trocadas ficam de fora até o monte acabar; aí são embaralhadas e viram o monte novo.
+- Quem elimina alguém e passaria de 5 cartas recebe, por sorteio, só as que faltam para 5.
+- **Regra da casa:** ninguém vence por objetivo antes da rodada 4. Objetivo cumprido antes disso vale no fim do
+  primeiro turno do jogador a partir da rodada 4, se ainda estiver cumprido. Ficar sozinho na mesa vence sempre.

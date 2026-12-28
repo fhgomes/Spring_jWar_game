@@ -1,37 +1,45 @@
 package br.com.bnuuy.jwar.core.game;
 
-import org.junit.jupiter.api.Disabled;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import br.com.bnuuy.jwar.core.game.domain.ClassicGameCountry;
+import br.com.bnuuy.jwar.core.game.domain.ClassicGamePlayer;
+import br.com.bnuuy.jwar.core.game.map.EClassicCountryCard;
+import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/**
- * Regression guard for the "owned-territory card bonus" rule.
- *
- * <p>When a player exchanges a trio that includes a card whose
- * territory they currently own, that specific territory gains +2 troops
- * (independently per matching card -- two matching cards = +2 on each
- * of two territories).</p>
- *
- * <p>{@code @Disabled} until spec 002 lands.</p>
- */
-@DisplayName("ExchangeCardsEvaluator -- owned-territory +2 bonus")
+@DisplayName("Exchange -- 2 extra armies on each own territory among the cards (Manual §10.3)")
 class OwnedTerritoryBonusTest {
 
 	@Test
-	@Disabled("spec 002 -- +2 troops on each owned territory whose card is in the exchange")
-	@DisplayName("each matching owned-territory card grants +2 troops on that territory")
-	void ownedTerritoryCardGrantsTwoExtraTroops() {
-		// TODO(spec 002): exchange a trio containing card C1, where the
-		// player owns territory(C1). Assert territory(C1).troops += 2
-		// AFTER the standard exchange bonus is applied.
+	@DisplayName("two cards of own territories: 2 armies on each of them, none on the third")
+	void bonusPerMatchingCard() {
+		ClassicGame game = GameFixtures.startedGame(3);
+		int seq = game.getCurrentPlayer();
+		ClassicGamePlayer player = game.getPlayer(seq);
+		ClassicGamePlayer other = game.getPlayer(seq % 3 + 1);
+		ClassicGameCountry brazil = give(game, EClassicCountryCard.BRA, player);
+		ClassicGameCountry argentina = give(game, EClassicCountryCard.ARG, player);
+		ClassicGameCountry peru = give(game, EClassicCountryCard.PER, other);
+		int brazilBefore = brazil.getTroopsCount();
+		int argentinaBefore = argentina.getTroopsCount();
+		int peruBefore = peru.getTroopsCount();
+
+		new ClassicGamePActions(game).exchangeCards(seq, List.of(EClassicCountryCard.BRA.getCode(),
+			EClassicCountryCard.ARG.getCode(), EClassicCountryCard.PER.getCode()));
+
+		assertEquals(brazilBefore + 2, brazil.getTroopsCount());
+		assertEquals(argentinaBefore + 2, argentina.getTroopsCount());
+		assertEquals(peruBefore, peru.getTroopsCount());
 	}
 
-	@Test
-	@Disabled("spec 002 -- bonus applies once per matching card, not once per exchange")
-	@DisplayName("two matching cards => two distinct +2 bonuses on two territories")
-	void bonusPerMatchingCardNotPerExchange() {
-		// TODO(spec 002): trio (C1, C2, C3) with the player owning
-		// territories(C1) and territories(C2) but not territories(C3).
-		// territories(C1).troops += 2 AND territories(C2).troops += 2.
+	private static ClassicGameCountry give(ClassicGame game, EClassicCountryCard card, ClassicGamePlayer owner) {
+		game.getPlayer(game.getCurrentPlayer()).addCard(card);
+		ClassicGameCountry country = game.getCountry(card.getCode());
+		if (country.getOwner() != owner) {
+			country.changeOwner(owner, owner.getColor());
+		}
+		return country;
 	}
 }

@@ -163,6 +163,14 @@ export interface CardSnapshot {
   shape: CardShape;
 }
 
+/** What the last finished turn of the caller brought. */
+export interface TurnCardSnapshot {
+  round: number;
+  outcome: 'DRAWN' | 'NO_CONQUEST' | 'HAND_FULL';
+  /** Only when one was drawn. */
+  card?: CardSnapshot;
+}
+
 /** Something a player did on the board and what it changed. */
 export interface MatchMove {
   seq: number;
@@ -195,6 +203,8 @@ export interface GameStateSnapshot {
   currentPhase: GamePhase;
   /** Starts at 1. */
   round: number;
+  /** Before this round a completed objective does not end the match. */
+  firstVictoryRound: number;
   players: PlayerSnapshot[];
   countries: CountrySnapshot[];
   continents: ContinentSnapshot[];
@@ -221,6 +231,9 @@ export interface GameStateSnapshot {
   canExchange?: boolean;
   /** Troops awarded by the next exchange. */
   exchangePrize?: number;
+  /** The turn the caller is in already earned the card that comes at its end. */
+  cardEarned?: boolean;
+  lastTurnCard?: TurnCardSnapshot;
 }
 
 export interface AttackResultDto {
