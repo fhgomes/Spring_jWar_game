@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Expand, Maximize2, Minus, Plus, Shrink } from 'lucide-react';
+import { ALWAYS_FULLSCREEN } from '@/lib/install';
 import { clamp } from '@/lib/utils';
 import { VIEWBOX } from './map-data';
 
@@ -293,7 +294,7 @@ export function BoardViewport({ children, initialFocus, top, bottom, follow, sta
         className="pointer-events-none absolute right-2 z-10 flex flex-col gap-1.5"
         style={{ bottom: insets.bottom + 8 }}
       >
-        {typeof document !== 'undefined' && document.fullscreenEnabled && (
+        {!ALWAYS_FULLSCREEN && document.fullscreenEnabled && (
           <ZoomButton
             testId="fullscreen-toggle"
             label={fullscreen ? t('match.fullscreen_exit') : t('match.fullscreen_enter')}

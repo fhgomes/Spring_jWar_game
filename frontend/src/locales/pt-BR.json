@@ -84,6 +84,14 @@
     "delete_account_helper": "Digite seu email para confirmar.",
     "delete_account_confirm": "Confirmar exclusão"
   },
+  "install": {
+    "title": "Jogue em tela cheia",
+    "prompt_text": "Instale o jWar e abra pelo ícone, sem a barra do navegador.",
+    "ios_before": "Toque em Compartilhar",
+    "ios_after": "e depois em “Adicionar à Tela de Início”.",
+    "button": "Instalar",
+    "dismiss": "Não mostrar mais"
+  },
   "lobby": {
     "title": "Lobby",
     "open_rooms": "Salas abertas",

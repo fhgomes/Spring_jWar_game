@@ -97,6 +97,8 @@ public class SecurityConfig {
                     "/index.html",
                     "/favicon.ico",
                     "/favicon.svg",
+                    "/manifest.json",
+                    "/icons/**",
                     "/assets/**",
                     "/static/**",
                     "/login",

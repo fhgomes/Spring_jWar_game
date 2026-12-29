@@ -14,7 +14,7 @@ const VerifyEmailBanner =
 
 export function AppShell() {
   return (
-    <div className="flex min-h-screen flex-col bg-table-900">
+    <div className="safe-x flex min-h-screen flex-col bg-table-900">
       <TopNav />
       {VerifyEmailBanner && (
         <Suspense fallback={null}>

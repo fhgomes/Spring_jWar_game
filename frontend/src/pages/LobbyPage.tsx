@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/Button';
 import { RoomList } from '@/components/rooms/RoomList';
 import { CreateRoomModal } from '@/components/rooms/CreateRoomModal';
 import { ContinueMatches } from '@/components/rooms/ContinueMatches';
+import { InstallCard } from '@/components/layout/InstallCard';
 import { useRooms } from '@/hooks/useRooms';
 import { useAuthStore } from '@/stores/useAuthStore';
 
@@ -17,6 +18,7 @@ export default function LobbyPage() {
 
   return (
     <Container className="py-6">
+      <InstallCard className="mb-6" />
       {currentUser && <ContinueMatches currentUserId={currentUser.id} />}
 
       <header className="mb-4 flex items-center justify-between gap-3">
