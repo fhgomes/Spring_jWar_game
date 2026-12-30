@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Hospedar nesta máquina</title>
+    <link rel="stylesheet" href="hospedar.css" />
+  </head>
+  <body>
+    <main class="card">
+      <img class="logo" src="icon.png" alt="" width="72" height="72" />
+      <h1>Hospedar nesta máquina</h1>
+      <p class="lead" id="lead">O jWar sobe o servidor do jogo aqui e seus amigos entram pelo navegador.</p>
+
+      <section id="view-idle" class="view" hidden>
+        <p>Enquanto este aplicativo estiver aberto, quem estiver na mesma rede (Wi‑Fi ou cabo) consegue entrar na sua partida. Ao fechar o jWar, o servidor é encerrado.</p>
+        <div class="actions">
+          <button id="btn-start" class="primary" type="button">Subir o servidor</button>
+          <button class="ghost" data-back type="button">Voltar ao jogo</button>
+        </div>
+      </section>
+
+      <section id="view-starting" class="view" hidden>
+        <div class="progress"><div class="bar"></div></div>
+        <p id="starting-text" data-testid="host-starting">Subindo o servidor… isso costuma levar cerca de um minuto.</p>
+        <pre id="log" class="log" aria-label="Log do servidor"></pre>
+        <div class="actions">
+          <button id="btn-cancel" class="ghost" type="button">Cancelar</button>
+        </div>
+      </section>
+
+      <section id="view-ready" class="view" hidden data-testid="host-ready">
+        <p class="ok">Servidor no ar.</p>
+        <h2>Endereço para os amigos (mesma rede)</h2>
+        <ul id="lan" class="addresses" data-testid="host-lan"></ul>
+        <p class="hint" id="lan-hint">Eles abrem esse endereço no navegador do computador ou do celular. Se não conectar, libere o Java no firewall do Windows (rede privada).</p>
+        <h2>Nesta máquina</h2>
+        <ul class="addresses"><li><code id="local-url" data-testid="host-local"></code></li></ul>
+        <div class="actions">
+          <button id="btn-play" class="primary" type="button" data-testid="host-play">Jogar agora</button>
+          <button id="btn-stop" class="danger" type="button">Parar servidor</button>
+        </div>
+      </section>
+
+      <section id="view-problem" class="view" hidden data-testid="host-problem">
+        <p class="bad" id="problem-title">Não foi possível hospedar.</p>
+        <ul id="problems" class="problems"></ul>
+        <pre id="problem-log" class="log" hidden></pre>
+        <div class="actions">
+          <button id="btn-retry" class="primary" type="button">Tentar de novo</button>
+          <button class="ghost" data-back type="button">Voltar ao jogo</button>
+        </div>
+      </section>
+    </main>
+    <script src="hospedar.js"></script>
+  </body>
+</html>

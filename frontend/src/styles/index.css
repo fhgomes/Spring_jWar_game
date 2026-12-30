@@ -1,0 +1,141 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --radius-sm: 4px;
+  --radius: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+
+  --shadow-soft: 0 2px 8px rgba(0, 0, 0, 0.2);
+  --shadow-strong: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+html {
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Visible focus rings for keyboard nav */
+:focus-visible {
+  outline: 2px solid theme('colors.army.red');
+  outline-offset: 2px;
+}
+
+/* Scrollbar polish (dark theme) */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: theme('colors.table.900');
+}
+::-webkit-scrollbar-thumb {
+  background: theme('colors.table.700');
+  border-radius: 6px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: theme('colors.table.600');
+}
+
+/* Match screen: exactly one viewport tall (dynamic units on mobile browsers),
+   clear of notches in landscape. `position: relative` makes it the containing block of
+   every absolutely positioned descendant (the `sr-only` texts inside horizontally
+   scrolled rows, for one), so `overflow: hidden` really clips them: without it they
+   widened the page past the screen and fixed layers (dialogs, sheets, toasts) were
+   laid out against that wider page and cut off on phones. */
+.match-screen {
+  position: relative;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* The other pages, clear of notches in landscape. */
+.safe-x {
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+
+/* Marching outline of valid attack/move targets on the board. */
+@keyframes territory-march {
+  to {
+    stroke-dashoffset: -38;
+  }
+}
+.territory-march {
+  animation: territory-march 1.2s linear infinite;
+}
+
+/*
+ * The move of another player, over the board (MoveOverlay). Each one plays once, on a small
+ * layer of its own (`will-change`): without it, every frame repaints the map underneath.
+ */
+.replay-layer {
+  will-change: transform;
+}
+@keyframes replay-flash {
+  0%,
+  50%,
+  100% {
+    opacity: 0;
+  }
+  20%,
+  70% {
+    opacity: 1;
+  }
+}
+.replay-flash {
+  opacity: 0;
+  animation: replay-flash 0.7s ease-in-out;
+  will-change: opacity;
+}
+@keyframes replay-pop {
+  from {
+    transform: translate(-50%, 20%) scale(0.4);
+  }
+}
+.replay-pop {
+  transform: translate(-50%, -50%);
+  animation: replay-pop 0.2s ease-out;
+  will-change: transform;
+}
+@keyframes replay-arrow {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+.replay-arrow {
+  stroke-dasharray: 1;
+  animation: replay-arrow 0.3s ease-out;
+}
+@keyframes replay-head {
+  0%,
+  80% {
+    opacity: 0;
+  }
+}
+.replay-head {
+  animation: replay-head 0.3s linear;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}

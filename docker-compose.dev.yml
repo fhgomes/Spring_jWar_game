@@ -1,0 +1,83 @@
+# jWar — hosted DEV stack (guest login, no Firebase). Local development still uses docker-compose.yml.
+#
+#   scripts/deploy-dev.sh <version>     builds jwar:<version> and brings this stack up
+#
+# Rules this file follows:
+#   - images pinned by exact tag AND digest, never a floating tag;
+#   - published ports bind 127.0.0.1 only; a reverse proxy in front does TLS and the /jwar/ prefix;
+#   - host-specific bits (run-as uid, extra bind address) live in docker-compose.dev.override.yml,
+#     which is not tracked (see docker-compose.dev.override.yml.example);
+#   - secrets come from .env.dev (not tracked, see .env.dev.example).
+name: jwar-dev
+
+services:
+  postgres:
+    # PostgreSQL 18.7 (alpine). Digest read from the pulled image on 2026-12-26.
+    image: postgres:18.7-alpine@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58
+    container_name: jwar-dev-db
+    restart: unless-stopped
+    mem_limit: 256m
+    cpus: "0.5"
+    command: postgres -c shared_buffers=64MB -c max_connections=30
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      POSTGRES_DB: ${DB_NAME:-jwar}
+      POSTGRES_USER: ${DB_USERNAME:-jwar}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env.dev}
+    ports:
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-jwar} -d ${DB_NAME:-jwar}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  app:
+    image: jwar:${APP_VERSION:?set APP_VERSION in .env.dev}
+    container_name: jwar-dev-app
+    init: true
+    restart: unless-stopped
+    mem_limit: 768m
+    cpus: "1.5"
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      DB_URL: jdbc:postgresql://postgres:5432/${DB_NAME:-jwar}
+      DB_USERNAME: ${DB_USERNAME:-jwar}
+      DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env.dev}
+      APP_AUTH_MODE: guest
+      # Pause before each bot command; lower than the app default so a phone test does not drag.
+      APP_BOTS_ACTION_DELAY_MS: ${APP_BOTS_ACTION_DELAY_MS:-250}
+      APP_AUTH_GUEST_SECRET: ${APP_AUTH_GUEST_SECRET:?set APP_AUTH_GUEST_SECRET in .env.dev}
+      APP_BASE_URL: ${APP_BASE_URL:?set APP_BASE_URL in .env.dev}
+      APP_CORS_ALLOWED_ORIGINS: ${APP_CORS_ALLOWED_ORIGINS:?set APP_CORS_ALLOWED_ORIGINS in .env.dev}
+      # Keeps the CVE-2026-114938 workaround from the Dockerfile and caps the heap for the container limit.
+      JAVA_OPTS: >-
+        -XX:+UnlockDiagnosticVMOptions -XX:-UseBASE64Intrinsics -XX:+UseG1GC
+        -Xms128m -Xmx384m -XX:MaxMetaspaceSize=160m -Dserver.shutdown=graceful -Duser.timezone=UTC
+    ports:
+      - "127.0.0.1:${APP_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/api/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 60s
+
+volumes:
+  postgres_data:
+    driver: local
+
+# Pinned subnet (NETWORK_SUBNET in .env.dev) so the network never lands on an address range already in use.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${NETWORK_SUBNET:?set NETWORK_SUBNET in .env.dev}

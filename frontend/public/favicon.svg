@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="96" fill="#1a1810"/>
+  <g transform="translate(256 256) scale(1.04) translate(-256 -256)">
+    <circle cx="256" cy="256" r="216" fill="#14508a" stroke="#dc2626" stroke-width="20"/>
+    <g fill="none" stroke="#2f74b5" stroke-width="7">
+      <ellipse cx="256" cy="256" rx="92" ry="206"/>
+      <path d="M50 256 H462 M78 154 H434 M78 358 H434"/>
+    </g>
+    <g transform="rotate(42 256 256)">
+  <path d="M256 84 L278 122 V322 H234 V122 Z" fill="#f9fafb"/>
+  <path d="M256 84 L278 122 V322 H256 Z" fill="#cbd5e1"/>
+  <rect x="192" y="318" width="128" height="26" rx="13" fill="#eab308"/>
+  <rect x="241" y="342" width="30" height="58" fill="#7f1d1d"/>
+  <circle cx="256" cy="410" r="21" fill="#eab308"/></g>
+    <g transform="rotate(-42 256 256)">
+  <path d="M256 84 L278 122 V322 H234 V122 Z" fill="#f9fafb"/>
+  <path d="M256 84 L278 122 V322 H256 Z" fill="#cbd5e1"/>
+  <rect x="192" y="318" width="128" height="26" rx="13" fill="#eab308"/>
+  <rect x="241" y="342" width="30" height="58" fill="#7f1d1d"/>
+  <circle cx="256" cy="410" r="21" fill="#eab308"/></g>
+  </g>
+</svg>
