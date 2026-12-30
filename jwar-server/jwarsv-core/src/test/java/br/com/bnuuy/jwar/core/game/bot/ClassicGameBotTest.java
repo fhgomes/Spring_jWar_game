@@ -156,6 +156,56 @@ class ClassicGameBotTest {
 			"an easy bot never fills territories on purpose");
 	}
 
+	@ParameterizedTest(name = "level {0}")
+	@EnumSource(value = EBotLevel.class, names = {"MEDIUM", "HARD"})
+	@DisplayName("before the late game, a bot that knows the odds never attacks one army with two")
+	void doesNotGambleTwoAgainstOne(EBotLevel level) {
+		int[] attacks = new int[1];
+		for (int match = 0; match < MATCHES_PER_TABLE; match++) {
+			BotMatch botMatch = BotMatch.ofLevel(level, 4);
+			ClassicGame game = botMatch.game;
+			botMatch.observer = (seq, action) -> {
+				if (action.type() == BotAction.Type.ATTACK && game.getRound() <= ClassicGameBot.LATE_FROM_ROUND) {
+					attacks[0]++;
+					assertTrue(game.getCountry(action.srcCountry()).getTroopsCount() > 2,
+						"attacked with two armies in round " + game.getRound());
+				}
+			};
+			botMatch.playUntilRound(ClassicGameBot.LATE_FROM_ROUND);
+		}
+		assertTrue(attacks[0] > 0, "no attack at all");
+	}
+
+	@Test
+	@DisplayName("with the card of the turn earned, the bot stops instead of taking one more ordinary territory")
+	void stopsOnceTheCardOfTheTurnIsEarned() {
+		int stopped = 0;
+		int turns = 0;
+		for (int match = 0; match < 40; match++) {
+			BotMatch botMatch = BotMatch.ofLevel(EBotLevel.HARD, 4);
+			ClassicGame game = botMatch.game;
+			boolean[] conquered = new boolean[1];
+			boolean[] wentOn = new boolean[1];
+			botMatch.observer = (seq, action) -> {
+				if (game.getRound() == 2 && game.isHasConqueredCountryThisTurn()) {
+					conquered[0] = true;
+					wentOn[0] |= action.type() == BotAction.Type.ATTACK;
+				}
+			};
+			botMatch.playUntilRound(2);
+			while (botMatch.inProgress() && game.getRound() == 2) {
+				conquered[0] = false;
+				wentOn[0] = false;
+				botMatch.playTurn();
+				if (conquered[0]) {
+					turns++;
+					stopped += wentOn[0] ? 0 : 1;
+				}
+			}
+		}
+		assertTrue(turns > 0 && stopped > turns / 2, "stopped in " + stopped + " of " + turns + " turns");
+	}
+
 	private EObjectiveCard cardAgainst(EGameColors color) {
 		for (EObjectiveCard card : EObjectiveCard.values()) {
 			if (card.getTargetPlayerColor() == color) {

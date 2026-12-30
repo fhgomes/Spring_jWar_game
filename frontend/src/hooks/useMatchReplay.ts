@@ -132,7 +132,8 @@ function stepMs({ move, done }: ReplayStep): number {
       // The first half gives the map time to get there before the territory lights up.
       return done ? 700 : 350;
     case 'ATTACK':
-      return done ? (move.attack?.conquered ? 1050 : 800) : 700;
+      // The dice roll long enough to wonder, and the result stays long enough to be read.
+      return done ? (move.attack?.conquered ? 2000 : 1700) : 1300;
     case 'OCCUPY':
       return done ? 350 : 350;
     case 'MOVE':

@@ -66,7 +66,7 @@ carta de objetivo. Nenhum nível olha a mão ou o objetivo dos outros.
 | Nível | Como joga |
 |---|---|
 | `EASY` | Conta exércitos em vez de chances (ataca se tem mais que o defensor), espalha os exércitos novos por três frentes ao acaso, ataca pouco por turno e quase não liga para o objetivo. |
-| `MEDIUM` | Conhece as chances dos dados e joga pelo objetivo, mas aceita brigas ruins, gasta exércitos à toa, divide os novos em duas frentes e não reforça as fronteiras dos continentes que tem. |
+| `MEDIUM` | Conhece as chances dos dados e joga pelo objetivo, mas pesa pouco os exércitos que perde, divide os novos em duas frentes e não reforça as fronteiras dos continentes que tem. |
 | `HARD` | Joga pelo objetivo, põe os exércitos onde rendem mais, reforça a fronteira dos continentes que tem, poupa exércitos para o que a carta pede e ataca quem está a até 3 conquistas de fechar alguma carta (deduzido do tabuleiro e da lista de cartas, que é pública). |
 
 O objetivo não manda desde a primeira rodada, senão a carta vira segredo aberto: o peso dele é zero nos
@@ -75,15 +75,21 @@ para as cartas que pedem exércitos em cada território: o bot só começa a enc
 de 3, em que todos começam com 14 territórios, encher desde a primeira rodada fechava a carta na rodada 5). Da rodada 18
 em diante todos aceitam chances cada vez piores, para as pilhas serem gastas e a partida acabar.
 
-Medido em partidas só de bots na calibragem de 2026-12-26: com um bot de cada nível na mesa, em 900
-partidas, `EASY` venceu 15%, `MEDIUM` 35% e `HARD` 49%; em mesa de quatro, dois `HARD` venceram dois `MEDIUM`
+`MEDIUM` e `HARD` só atacam com pelo menos 55% de chance de conquistar (43% com o objetivo ao alcance), o que
+exclui 2 contra 1 (42%). Depois da primeira conquista do turno, que garante a carta, só continuam por algo que
+valha mais que um território comum: continente, objetivo, eliminar alguém ou segurar quem está para vencer.
+Calibrado em 2026-12-29: `MEDIUM` caiu de 7,0 para 4,7 rolagens por turno (rodadas 2 a 12, quatro na mesa) e de
+34% para 0% de ataques com menos de 50% de chance; `HARD`, de 6,1 para 4,8 rolagens. Com um bot de cada nível, em
+960 partidas, `EASY` venceu 15%, `MEDIUM` 33% e `HARD` 51%.
+
+Medido na calibragem anterior, de 2026-12-26: Em mesa de quatro, dois `HARD` venceram dois `MEDIUM`
 em 70% de 800 partidas. Bots `HARD` com carta de destruir um exército miraram o alvo em 34% dos ataques até
 a rodada 3 (o mesmo que em qualquer outro adversário) e em 45% daí até a rodada 12. `BotLeagueTest` repete
 as duas medições em amostra menor a cada build, exige a ordem `HARD` > `MEDIUM` > `EASY` e grava os números
 em `jwar-server/jwarsv-core/build/bot-league.txt` e `bot-focus.txt`.
 
-Ritmo: mesa de 3 bots `HARD` termina na rodada 9 em mediana (90% até a 18); cerca de 1 em 10 termina até a
-rodada 5, quase sempre por 24 territórios ou continentes. Com 5 na mesa a mediana é 11 a 12.
+Ritmo: mesa de 3 bots `HARD` termina na rodada 11 a 12 em mediana (90% até a 23 a 33). Com 5 na mesa a mediana
+é 17 a 26.
 
 `PlayerSnapshot` ganha `botLevel` (ausente para pessoas).
 

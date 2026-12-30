@@ -1,8 +1,9 @@
 import { useTranslation } from 'react-i18next';
-import { ArrowLeft, ArrowRight, Bot, Layers } from 'lucide-react';
-import { Button } from '@/components/ui/Button';
+import { ArrowLeft, Bot, Menu } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { armyHex } from '@/types/game';
+import { armyHex, armyTextHex } from '@/types/game';
+import { EndPhaseButton } from './EndPhaseButton';
+import { ObjectiveCardIcon } from './ObjectiveCardIcon';
 import { PhaseSteps } from './PhaseSteps';
 import type { GameStateSnapshot, PlayerSnapshot } from '@/types/api';
 
@@ -21,12 +22,21 @@ interface Props {
   onEndPhase(): void;
   /** The button was tapped while "end phase" is refused: say why. */
   onEndPhaseBlocked(reason: string): void;
+  /** The button of the turn is somewhere else on the screen (desktop: under the board). */
+  hideEndPhase?: boolean;
   onBack(): void;
-  /** Opens the objective/cards drawer. Omit when they are always visible. */
-  onOpenDrawer?(): void;
+  /** Opens or closes the objective and the cards. */
+  onToggleDrawer(): void;
+  drawerOpen: boolean;
+  /** Opens or closes the history. Omit when it is always visible. */
+  onToggleLog?(): void;
+  logOpen?: boolean;
   /** Attention mark on the drawer button (forced exchange). */
   drawerAlert?: boolean;
 }
+
+const ICON_BUTTON =
+  'relative grid h-10 w-10 shrink-0 place-items-center rounded-md border text-army-white hover:bg-table-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-army-white';
 
 /**
  * Always-visible strip: whose turn, which phase, how many troops are left to
@@ -43,8 +53,12 @@ export function MatchHud({
   busy,
   onEndPhase,
   onEndPhaseBlocked,
+  hideEndPhase,
   onBack,
-  onOpenDrawer,
+  onToggleDrawer,
+  drawerOpen,
+  onToggleLog,
+  logOpen,
   drawerAlert,
 }: Props) {
   const { t } = useTranslation();
@@ -53,13 +67,9 @@ export function MatchHud({
   const troopsLeft = snapshot.troopsToDeploy ?? 0;
   const cardCount = snapshot.myCards?.length ?? 0;
 
-  // Ending ADD in the first round, or MOVE in any round, passes the turn.
-  const passesTurn = phase === 'MOVE' || (phase === 'ADD' && snapshot.round <= 1);
   const showsTroops = isMyTurn && phase === 'ADD' && snapshot.troopsToDeploy != null;
-  // The button says where it leads, not just that something ends.
-  const endLabel = passesTurn
-    ? t('match.end_turn')
-    : t(phase === 'ADD' ? 'match.go_attack' : 'match.go_move');
+  // The viewer's turn is told in the colour of their own army, never in the one of somebody else.
+  const mineStyle = { backgroundColor: armyHex(currentPlayer?.color), color: armyTextHex(currentPlayer?.color) };
 
   // The phase pill already says the match is over; this one says who won.
   const turnText = finished
@@ -97,11 +107,10 @@ export function MatchHud({
       {showsTroops && (
         <span
           className={cn(
-            'shrink-0 rounded-md px-2 py-0.5 font-semibold',
-            troopsLeft > 0
-              ? 'bg-army-yellow text-table-950'
-              : 'bg-table-700 text-table-100',
+            'shrink-0 rounded-md border px-2 py-0.5 font-semibold',
+            troopsLeft > 0 ? 'border-army-white' : 'border-transparent bg-table-700 text-table-100',
           )}
+          style={troopsLeft > 0 ? mineStyle : undefined}
         >
           <span data-testid="hud-troops" className="tabular-nums">
             {troopsLeft}
@@ -136,13 +145,14 @@ export function MatchHud({
           'flex h-10 min-w-0 items-center gap-2 rounded-md px-2.5 text-sm',
           compact && 'flex-1',
           isMyTurn
-            ? 'bg-army-yellow font-bold uppercase tracking-wide text-table-950 shadow-[0_0_0_2px_rgba(253,224,71,0.45)]'
+            ? 'border-2 border-army-white font-bold uppercase tracking-wide'
             : 'bg-table-800 text-army-white',
         )}
+        style={isMyTurn ? mineStyle : undefined}
       >
-        {currentPlayer && !finished && (
+        {currentPlayer && !finished && !isMyTurn && (
           <span
-            className="h-4 w-4 shrink-0 rounded-full border-2 border-black/60"
+            className="h-4 w-4 shrink-0 rounded-full border-2 border-white/50"
             style={{ backgroundColor: armyHex(currentPlayer.color) }}
             aria-hidden="true"
           />
@@ -156,37 +166,58 @@ export function MatchHud({
       {phaseBlock}
 
       <div className={cn('flex shrink-0 items-center gap-1.5', !compact && 'ml-auto')}>
-        {onOpenDrawer && isPlayer && (
+        {isPlayer && (
           <button
             type="button"
             data-testid="open-drawer"
-            onClick={onOpenDrawer}
+            onClick={onToggleDrawer}
+            aria-expanded={drawerOpen}
             aria-label={t('match.drawer_title')}
             title={t('match.drawer_title')}
             className={cn(
-              'relative flex h-10 shrink-0 items-center gap-1 rounded-md border px-2.5 text-sm font-medium text-army-white hover:bg-table-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-army-white',
-              drawerAlert ? 'border-army-yellow bg-army-yellow/20' : 'border-table-600 bg-table-800',
+              ICON_BUTTON,
+              drawerAlert
+                ? 'border-army-yellow bg-army-yellow/20'
+                : drawerOpen
+                  ? 'border-army-white bg-table-700'
+                  : 'border-table-600 bg-table-800',
             )}
           >
-            <Layers className="h-4 w-4" aria-hidden="true" />
-            <span className="tabular-nums">{cardCount}</span>
+            <ObjectiveCardIcon className="h-7 w-5" />
+            {cardCount > 0 && (
+              <span
+                data-testid="card-count"
+                title={t('match.cards_count', { count: cardCount })}
+                className="absolute -right-1.5 -top-1 grid h-5 min-w-[1.25rem] place-items-center rounded-full bg-army-white px-1 text-xs font-bold tabular-nums text-table-950"
+              >
+                {cardCount}
+              </span>
+            )}
           </button>
         )}
-        {isMyTurn && (
-          <Button
-            data-testid="end-phase"
-            onClick={() =>
-              endPhaseBlockedReason ? onEndPhaseBlocked(endPhaseBlockedReason) : onEndPhase()
-            }
-            disabled={busy}
-            aria-disabled={busy || !!endPhaseBlockedReason || undefined}
-            loading={endingPhase}
-            title={endPhaseBlockedReason ?? undefined}
-            className={cn('shrink-0 px-3', endPhaseBlockedReason && 'opacity-50')}
-            rightIcon={<ArrowRight className="h-4 w-4" aria-hidden="true" />}
+        {onToggleLog && (
+          <button
+            type="button"
+            data-testid="open-log"
+            onClick={onToggleLog}
+            aria-expanded={!!logOpen}
+            aria-label={t('match.log_title')}
+            title={t('match.log_title')}
+            className={cn(ICON_BUTTON, logOpen ? 'border-army-white bg-table-700' : 'border-table-600 bg-table-800')}
           >
-            {endLabel}
-          </Button>
+            <Menu className="h-5 w-5" aria-hidden="true" />
+          </button>
+        )}
+        {isMyTurn && !hideEndPhase && (
+          <EndPhaseButton
+            phase={phase}
+            round={snapshot.round}
+            blockedReason={endPhaseBlockedReason}
+            loading={endingPhase}
+            busy={busy}
+            onEndPhase={onEndPhase}
+            onBlocked={onEndPhaseBlocked}
+          />
         )}
       </div>
     </header>

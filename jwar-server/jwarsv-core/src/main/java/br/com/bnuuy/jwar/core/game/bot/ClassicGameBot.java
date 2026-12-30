@@ -36,7 +36,8 @@ import java.util.function.Predicate;
  * <p>The objective does not rule from the first round, or the card would be an open
  * secret: it weighs nothing in the first attacks, more with every round and the most when
  * the objective is within reach. The more it weighs, the more the bot saves its armies for
- * it instead of spending them on whatever is at hand. A bot never looks at anything hidden from a person at the table: not the
+ * it instead of spending them on whatever is at hand. Once it has conquered a territory, and
+ * with it the card of the turn, it only goes on for something better than one more territory. A bot never looks at anything hidden from a person at the table: not the
  * cards in other hands, not the objectives of the others.</p>
  *
  * <p>Left alone, cautious players end up each with one huge stack that nobody dares to
@@ -346,7 +347,7 @@ public class ClassicGameBot {
 
 		ClassicGameCountry bestSrc = null;
 		ClassicGameCountry bestTgt = null;
-		double bestScore = worthTheArmies();
+		double bestScore = Math.max(worthTheArmies(), restraint());
 		for (ClassicGameCountry src : me.getOwnedCountries()) {
 			for (ClassicGameCountry tgt : enemyNeighbors(src)) {
 				if (!willingToAttack(src.getTroopsCount(), tgt.getTroopsCount())) {
@@ -378,6 +379,17 @@ public class ClassicGameBot {
 			return Double.NEGATIVE_INFINITY;
 		}
 		return RESERVE * objectiveWeight() * (1.0 - lateness);
+	}
+
+	/**
+	 * With the card of the turn in hand, one more ordinary territory is not worth thinning
+	 * the armies for. Wears off in the late game, or the stacks would never be spent.
+	 */
+	private double restraint() {
+		if (!level.isJudgesOdds() || !game.isHasConqueredCountryThisTurn()) {
+			return Double.NEGATIVE_INFINITY;
+		}
+		return level.getRestraint() * (1.0 - lateness);
 	}
 
 	/**

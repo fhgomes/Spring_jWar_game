@@ -10,8 +10,9 @@ interface Props {
   /**
    * `collapsible`: one line (the newest entry) that expands on tap — phones.
    * `full`: fills the space it is given, newest at the bottom.
+   * `plain`: the same without a title, for a panel that already has one.
    */
-  variant: 'collapsible' | 'full';
+  variant: 'collapsible' | 'full' | 'plain';
 }
 
 /** Action log from `snapshot.log`; the newest entry is always in view. */
@@ -20,7 +21,7 @@ export function ActionLog({ entries, variant }: Props) {
   const [expanded, setExpanded] = useState(false);
   const listRef = useRef<HTMLOListElement>(null);
   const last = entries.length > 0 ? entries[entries.length - 1] : null;
-  const showList = variant === 'full' || expanded;
+  const showList = variant !== 'collapsible' || expanded;
 
   useEffect(() => {
     const el = listRef.current;
@@ -33,7 +34,7 @@ export function ActionLog({ entries, variant }: Props) {
       data-testid="log-list"
       className={cn(
         'space-y-1 overflow-y-auto overscroll-contain px-3 py-2 text-xs leading-snug text-table-100',
-        variant === 'full' ? 'min-h-0 flex-1' : 'max-h-40',
+        variant !== 'collapsible' ? 'min-h-0 flex-1' : 'max-h-40',
       )}
     >
       {entries.length === 0 ? (
@@ -50,6 +51,8 @@ export function ActionLog({ entries, variant }: Props) {
       )}
     </ol>
   );
+
+  if (variant === 'plain') return list;
 
   if (variant === 'full') {
     return (

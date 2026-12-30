@@ -21,6 +21,7 @@ public enum EBotLevel {
 		1,     // closingReach
 		false, // judgesOdds: attacks whenever it has more armies, whatever the dice say
 		0.0,   // minWinChance (unused without odds)
+		0.0,   // restraint (unused without odds)
 		0.08,  // costWeight
 		0.60,  // jitter: often picks a worse target
 		5, 0.5, // attacks per turn: base, per round
@@ -34,8 +35,9 @@ public enum EBotLevel {
 		8,     // rampRounds
 		2,     // closingReach
 		true,  // judgesOdds
-		0.35,  // minWinChance: takes fights a careful player would not
-		0.03,  // costWeight: spends armies freely
+		0.55,  // minWinChance: no fight it is more likely to lose, so never two armies against one
+		1.5,   // restraint: with the card of the turn earned, it wants a reason to go on
+		0.03,  // costWeight: barely counts the armies it spends
 		0.40,  // jitter
 		10, 1.0,
 		2,     // maxMoves
@@ -48,7 +50,8 @@ public enum EBotLevel {
 		6,     // rampRounds
 		4,     // closingReach: sees the end of the match from further away
 		true,
-		0.45,  // minWinChance
+		0.55,  // minWinChance
+		2.0,   // restraint
 		0.06,  // costWeight
 		0.10,
 		15, 2.0,
@@ -68,6 +71,12 @@ public enum EBotLevel {
 	private final boolean judgesOdds;
 	/** Smallest chance of conquering at which it starts or keeps up an attack. */
 	private final double minWinChance;
+	/**
+	 * What an attack has to be worth once the card of the turn is earned. An ordinary
+	 * territory is worth 1: from there on only a continent, the objective or a player to
+	 * stop is reason enough to spend more armies.
+	 */
+	private final double restraint;
 	/** How much each army it expects to lose counts against an attack. */
 	private final double costWeight;
 	/** Random spread on how much a target is worth, as a fraction of the worth. */
@@ -88,13 +97,14 @@ public enum EBotLevel {
 	private final int fronts;
 
 	EBotLevel(double objectiveWeight, int rampRounds, int closingReach, boolean judgesOdds,
-			  double minWinChance, double costWeight, double jitter, int baseAttacks, double attacksPerRound,
+			  double minWinChance, double restraint, double costWeight, double jitter, int baseAttacks, double attacksPerRound,
 			  int maxMoves, double defenceShare, double boardSense, boolean watchesLeader, int fronts) {
 		this.objectiveWeight = objectiveWeight;
 		this.rampRounds = rampRounds;
 		this.closingReach = closingReach;
 		this.judgesOdds = judgesOdds;
 		this.minWinChance = minWinChance;
+		this.restraint = restraint;
 		this.costWeight = costWeight;
 		this.jitter = jitter;
 		this.baseAttacks = baseAttacks;

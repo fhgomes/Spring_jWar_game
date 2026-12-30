@@ -43,10 +43,11 @@ export const ARMY_COLOR_HEX: Record<ArmyColor, string> = {
   GREEN: '#16a34a',
   YELLOW: '#eab308',
   PURPLE: '#9333ea',
-  GRAY: '#6b7280',
+  GRAY: '#3f444c',
 };
 
-const NEUTRAL_HEX = '#3f3a26';
+/** Land nobody holds yet: a light gray no player has. */
+const NEUTRAL_HEX = '#cbd0d8';
 
 /** Fill for a player colour; tolerant of a missing or unknown value. */
 export function armyHex(color: ArmyColor | null | undefined): string {
@@ -55,5 +56,5 @@ export function armyHex(color: ArmyColor | null | undefined): string {
 
 /** Text colour that stays readable on top of `armyHex(color)`. */
 export function armyTextHex(color: ArmyColor | null | undefined): string {
-  return color === 'YELLOW' ? '#1a1810' : '#ffffff';
+  return color === 'YELLOW' || !color ? '#1a1810' : '#ffffff';
 }

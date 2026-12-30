@@ -182,7 +182,7 @@
     "GREEN": "Verde",
     "YELLOW": "Amarelo",
     "PURPLE": "Roxo",
-    "GRAY": "Cinza",
+    "GRAY": "Preto",
     "taken": "Já escolhida",
     "pick_aria": "Escolher cor {{color}}"
   },
@@ -216,7 +216,6 @@
     "cards": "Cartas",
     "cards_count_one": "{{count}} carta",
     "cards_count_other": "{{count}} cartas",
-    "spectator_mode": "Você está assistindo a esta partida.",
     "zoom_in": "Aproximar",
     "zoom_out": "Afastar",
     "zoom_fit": "Ver o mapa inteiro",

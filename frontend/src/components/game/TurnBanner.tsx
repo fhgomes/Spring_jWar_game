@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { cn } from '@/lib/utils';
+import { armyHex, armyTextHex } from '@/types/game';
+import type { ArmyColor } from '@/types/api';
 
 const VISIBLE_MS = 1800;
 
@@ -10,10 +12,12 @@ interface Props {
   detail: string;
   /** The viewer has to act now. */
   mine: boolean;
+  /** Colour of the viewer's army: their own turn is told in it. */
+  color: ArmyColor | null | undefined;
 }
 
 /** Says for a moment, over the board, whose turn or which step began. It never takes a tap. */
-export function TurnBanner({ announceKey, title, detail, mine }: Props) {
+export function TurnBanner({ announceKey, title, detail, mine, color }: Props) {
   const [visible, setVisible] = useState(true);
   // What was true when it was announced: the numbers may change while it is on screen.
   const [said, setSaid] = useState({ title, detail });
@@ -34,10 +38,9 @@ export function TurnBanner({ announceKey, title, detail, mine }: Props) {
         role="status"
         className={cn(
           'max-w-full rounded-lg border px-5 py-2.5 text-center',
-          mine
-            ? 'border-army-yellow bg-army-yellow text-table-950'
-            : 'border-table-600 bg-table-950/90 text-army-white',
+          mine ? 'border-2 border-army-white' : 'border-table-600 bg-table-950/90 text-army-white',
         )}
+        style={mine ? { backgroundColor: armyHex(color), color: armyTextHex(color) } : undefined}
       >
         <p className={cn('truncate font-bold', mine ? 'text-xl' : 'text-base')}>{said.title}</p>
         <p className="text-sm">{said.detail}</p>

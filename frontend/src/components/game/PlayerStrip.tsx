@@ -43,20 +43,20 @@ export function PlayerStrip({ players, currentTurnUserId, viewerId, orientation 
             className={cn(
               'flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-1 text-xs',
               isTurn
-                ? 'border-army-yellow bg-table-700 text-army-white'
+                ? 'border-army-white bg-table-700 text-army-white'
                 : 'border-table-700 bg-table-800 text-table-100',
               p.eliminated && 'opacity-50',
             )}
           >
             <span
-              className="h-3.5 w-3.5 shrink-0 rounded-full border border-black/50"
+              className="h-3.5 w-3.5 shrink-0 rounded-full border border-white/50"
               style={{ backgroundColor: armyHex(p.color) }}
               aria-hidden="true"
             />
             <span className={cn('max-w-[7.5rem] truncate font-medium', p.eliminated && 'line-through')}>
               {p.displayName}
             </span>
-            {isMe && <span className="text-army-yellow">({t('common.you').toLowerCase()})</span>}
+            {isMe && <span className="font-semibold text-army-white">({t('common.you').toLowerCase()})</span>}
             {p.bot && (
               <span
                 className="flex shrink-0 items-center gap-0.5 text-sky-300"

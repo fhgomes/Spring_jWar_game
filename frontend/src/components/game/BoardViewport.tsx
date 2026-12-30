@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Expand, Maximize2, Minus, Plus, Shrink } from 'lucide-react';
 import { ALWAYS_FULLSCREEN } from '@/lib/install';
@@ -27,6 +27,8 @@ interface Margin {
 const MARGIN: Margin = { x: 56, y: 28 };
 /** Whole board on a phone lying down: every pixel goes to the map. */
 const TIGHT_MARGIN: Margin = { x: 10, y: 8 };
+/** From the middle of an army counter to the panel next to it (board units). */
+const FLOATING_GAP = 30;
 const SEA = 'linear-gradient(#14508a, #0f4379 55%, #0b3360)';
 
 interface Size {
@@ -73,6 +75,8 @@ interface Props {
   follow?: { x: number; y: number }[] | null;
   /** Opens with the whole board in view, however small, instead of at a scale made for tapping. */
   startWhole?: boolean;
+  /** Panel laid over the board next to a point of it. */
+  floating?: { point: { x: number; y: number }; content: ReactNode } | null;
 }
 
 interface Insets {
@@ -87,7 +91,7 @@ const NO_INSETS: Insets = { top: 0, bottom: 0 };
  * scrolling on both axes (`touch-action: pan-x pan-y`, so a tap is still a
  * click); zooming is done with the −/+ and "fit" buttons.
  */
-export function BoardViewport({ children, initialFocus, top, bottom, follow, startWhole = false }: Props) {
+export function BoardViewport({ children, initialFocus, top, bottom, follow, startWhole = false, floating }: Props) {
   const { t } = useTranslation();
   const scrollerRef = useRef<HTMLDivElement>(null);
   const topRef = useRef<HTMLDivElement>(null);
@@ -275,7 +279,19 @@ export function BoardViewport({ children, initialFocus, top, bottom, follow, sta
             background: SEA,
           }}
         >
-          <div className="relative" style={{ width: VIEWBOX.width * scale, height: VIEWBOX.height * scale }}>{size && children}</div>
+          <div className="relative" style={{ width: VIEWBOX.width * scale, height: VIEWBOX.height * scale }}>
+            {size && children}
+            {size && floating && (
+              <FloatingPanel
+                scroller={scrollerRef}
+                left={floating.point.x * scale}
+                top={floating.point.y * scale}
+                gap={FLOATING_GAP * scale}
+              >
+                {floating.content}
+              </FloatingPanel>
+            )}
+          </div>
         </div>
       </div>
 
@@ -332,6 +348,57 @@ export function BoardViewport({ children, initialFocus, top, bottom, follow, sta
           <Maximize2 className="h-5 w-5" aria-hidden="true" />
         </ZoomButton>
       </div>
+    </div>
+  );
+}
+
+/**
+ * Under the point, or over it when there is no room, and always whole inside what is in view
+ * when it opens. It belongs to the board: it scrolls with it.
+ */
+function FloatingPanel({
+  scroller,
+  left,
+  top,
+  gap,
+  children,
+}: {
+  scroller: RefObject<HTMLDivElement>;
+  left: number;
+  top: number;
+  gap: number;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [spot, setSpot] = useState<{ left: number; top: number } | null>(null);
+
+  useLayoutEffect(() => {
+    const panel = ref.current;
+    const board = panel?.parentElement;
+    const view = scroller.current?.getBoundingClientRect();
+    if (!panel || !board || !view) return;
+    const origin = board.getBoundingClientRect();
+    const edge = 8;
+    const { offsetWidth: width, offsetHeight: height } = panel;
+    const minX = view.left - origin.left + edge;
+    const maxX = view.right - origin.left - width - edge;
+    const minY = view.top - origin.top + edge;
+    const maxY = view.bottom - origin.top - height - edge;
+    const under = top + gap;
+    setSpot({
+      left: clamp(left - width / 2, minX, Math.max(minX, maxX)),
+      top: clamp(under <= maxY ? under : top - gap * 1.4 - height, minY, Math.max(minY, maxY)),
+    });
+  }, [scroller, left, top, gap]);
+
+  return (
+    <div
+      ref={ref}
+      data-testid="floating-panel"
+      className="absolute z-10 w-max rounded-lg border border-table-500 bg-table-950/95 p-1.5 shadow-strong"
+      style={spot ?? { left: 0, top: 0, visibility: 'hidden' }}
+    >
+      {children}
     </div>
   );
 }

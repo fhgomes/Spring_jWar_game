@@ -21,7 +21,7 @@ const config: Config = {
           green: '#16a34a',
           yellow: '#eab308',
           purple: '#9333ea',
-          gray: '#6b7280',
+          gray: '#3f444c',
           white: '#f9fafb',
         },
         // Board table (dark green-brown background)

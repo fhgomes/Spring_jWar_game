@@ -14,12 +14,14 @@ import { BottomSheet } from '@/components/ui/BottomSheet';
 import { Spinner } from '@/components/ui/Spinner';
 import { BoardSvg } from '@/components/game/BoardSvg';
 import { BoardViewport } from '@/components/game/BoardViewport';
+import { EndPhaseButton } from '@/components/game/EndPhaseButton';
 import { MatchHud } from '@/components/game/MatchHud';
 import { PlayerStrip } from '@/components/game/PlayerStrip';
 import { AttackPanel, DeployPanel, MovePanel, OccupyPanel } from '@/components/game/ActionPanels';
 import { ObjectiveCardsPanel } from '@/components/game/ObjectiveCardsPanel';
 import { ActionLog } from '@/components/game/ActionLog';
 import { MoveOverlay } from '@/components/game/MoveOverlay';
+import { SidePopover } from '@/components/game/SidePopover';
 import { ReplayPanel } from '@/components/game/ReplayPanel';
 import { TurnBanner } from '@/components/game/TurnBanner';
 import { CardNotice, type CardNews } from '@/components/game/CardNotice';
@@ -61,9 +63,12 @@ export default function MatchPage() {
   /** Cell keys (see `map-data.ts`) of the selected source and target. */
   const [sourceKey, setSourceKey] = useState<string | null>(null);
   const [targetKey, setTargetKey] = useState<string | null>(null);
+  /** ADD: how many armies go to the selected territory. */
+  const [deployQty, setDeployQty] = useState(1);
   const [attackOutcome, setAttackOutcome] = useState<AttackOutcome | null>(null);
   const [pending, setPending] = useState<PendingAction | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [logOpen, setLogOpen] = useState(false);
   const [endGameDismissed, setEndGameDismissed] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [cardNews, setCardNews] = useState<CardNews | null>(null);
@@ -76,6 +81,16 @@ export default function MatchPage() {
     const timer = window.setTimeout(() => setNotice(null), NOTICE_MS);
     return () => window.clearTimeout(timer);
   }, [notice]);
+
+  // On a wide screen the two share the same corner of the board: one at a time.
+  const openDrawer = useCallback(() => {
+    setLogOpen(false);
+    setDrawerOpen(true);
+  }, []);
+  const toggleLog = () => {
+    setDrawerOpen(false);
+    setLogOpen((open) => !open);
+  };
 
   const clearSelection = useCallback(() => {
     setSourceKey(null);
@@ -168,6 +183,9 @@ export default function MatchPage() {
       return map;
     }
     if (!isMyTurn || !sourceKey || !source) return map;
+    // One army left after an attack: it is spent. The dice stay in the panel, but the board
+    // goes back to normal, so it is clear that the turn goes on from another territory.
+    if (phase === 'ATTACK' && source.troops < 2) return map;
     const targetKind: TerritoryHighlight = phase === 'ATTACK' ? 'attack-target' : 'move-target';
     for (const cellKey of cellCountries.keys()) {
       if (cellKey === sourceKey) map.set(cellKey, 'selected');
@@ -227,8 +245,8 @@ export default function MatchPage() {
 
   // Five cards in hand: open the cards with the explanation, once per occurrence.
   useEffect(() => {
-    if (mustExchange) setDrawerOpen(true);
-  }, [mustExchange]);
+    if (mustExchange) openDrawer();
+  }, [mustExchange, openDrawer]);
 
   // The viewer's turn is over: say which card came, or that none did. What was already there
   // when the page opened is old news.
@@ -260,6 +278,8 @@ export default function MatchPage() {
     if (pendingRef.current) return null;
     pendingRef.current = true;
     setPending(kind);
+    // What the last tap was refused for may not be true any more.
+    setNotice(null);
     try {
       return await action();
     } catch (err) {
@@ -288,6 +308,11 @@ export default function MatchPage() {
     );
     if (!next) return;
     applySnapshot(next);
+    // All placed: the step is over. Not while cards can still be traded, that would lose the trade.
+    if (next.currentPhase === 'ADD' && next.troopsToDeploy === 0 && !next.canExchange && !next.mustExchange) {
+      await endPhase();
+      return;
+    }
     // Nothing left that fits this territory (the rest, if any, is bound to another continent).
     const elsewhere = (next.continents ?? [])
       .filter((c) => c.ownerUserId === viewerId && c.code !== source.continentCode)
@@ -392,7 +417,7 @@ export default function MatchPage() {
 
     if (phase === 'ADD') {
       if (mustExchange) {
-        setDrawerOpen(true);
+        openDrawer();
       } else if (!mine) {
         setNotice(t('match.notice.deploy_own_only'));
       } else if (troopsToDeploy <= 0) {
@@ -403,8 +428,12 @@ export default function MatchPage() {
             continents: boundTroops.map((c) => c.name).join(', '),
           }),
         );
+      } else if (cellKey === sourceKey) {
+        // Another tap on the same territory: one more.
+        setDeployQty((qty) => Math.min(qty + 1, deployableOn(country.continentCode)));
       } else {
         setSourceKey(cellKey);
+        setDeployQty(1);
       }
       return;
     }
@@ -415,6 +444,9 @@ export default function MatchPage() {
       setAttackOutcome(null);
       return;
     }
+    // The last attack spent its source: this tap starts over, as if nothing was selected.
+    const spent = phase === 'ATTACK' && !!source && source.troops < 2;
+    if (spent) clearSelection();
     if (mine) {
       if (cellKey === sourceKey) {
         clearSelection();
@@ -431,7 +463,7 @@ export default function MatchPage() {
     }
     setNotice(
       t(
-        !source
+        !source || spent
           ? 'match.notice.pick_own_first'
           : phase === 'ATTACK'
             ? 'match.notice.not_a_neighbor'
@@ -573,15 +605,24 @@ export default function MatchPage() {
   const conquestSource = snapshot.countries.find((c) => c.code === conquest?.srcCountryCode);
   const conquestTarget = snapshot.countries.find((c) => c.code === conquest?.tgtCountryCode);
   const sourceDeployable = source ? deployableOn(source.continentCode) : 0;
-  const panel = !isMyTurn ? null : phase === 'ADD' && source && !mustExchange && sourceDeployable > 0 ? (
+  const deployPanel = isMyTurn && phase === 'ADD' && source && !mustExchange && sourceDeployable > 0 ? (
     <DeployPanel
       country={source}
       color={sourceColor}
       available={sourceDeployable}
+      qty={deployQty}
+      onQty={setDeployQty}
+      compact={layout === 'desktop'}
       pending={pending === 'deploy'}
       onConfirm={(qty) => void deploy(qty)}
       onCancel={clearSelection}
     />
+  ) : null;
+  // With a mouse and a big screen the amount is chosen next to the territory; on a phone it
+  // stays in the dock, at the reach of the thumb and off the map.
+  const floatsDeploy = layout === 'desktop' && !!deployPanel;
+  const panel = !isMyTurn ? null : deployPanel ? (
+    floatsDeploy ? null : deployPanel
   ) : conquest && conquestSource && conquestTarget ? (
     <OccupyPanel
       source={conquestSource}
@@ -619,11 +660,8 @@ export default function MatchPage() {
     />
   ) : null;
 
-  const dock = (
-    <div
-      data-testid="dock"
-      className="shrink-0 border-t border-table-700 bg-table-950 px-3 py-2"
-    >
+  const dockContent = (
+    <>
       {(replay.step && !isMyTurn && !finished ? (
         <ReplayPanel
           step={replay.step}
@@ -653,12 +691,12 @@ export default function MatchPage() {
               {t('match.replay.resume')}
             </Button>
           )}
-          {(mustExchange || canTrade) && layout !== 'desktop' && (
-            <Button className="shrink-0" onClick={() => setDrawerOpen(true)} data-testid="dock-exchange">
+          {(mustExchange || canTrade) && (
+            <Button className="shrink-0" onClick={openDrawer} data-testid="dock-exchange">
               {t(mustExchange ? 'match.open_cards' : 'match.trade_cards')}
             </Button>
           )}
-          {isMyTurn && source && !mustExchange && (
+          {isMyTurn && source && !mustExchange && !floatsDeploy && (
             <Button
               variant="secondary"
               className="shrink-0"
@@ -679,6 +717,31 @@ export default function MatchPage() {
             </div>
           )}
         </div>
+      )}
+    </>
+  );
+  const dock = (
+    <div data-testid="dock" className="shrink-0 border-t border-table-700 bg-table-950 px-3 py-2">
+      {layout === 'desktop' ? (
+        // Centred under the board, with the button of the turn next to what it says.
+        <div className="mx-auto flex max-w-3xl items-center gap-4">
+          <div className="min-w-0 flex-1">{dockContent}</div>
+          {isMyTurn && phase && (
+            <EndPhaseButton
+              phase={phase}
+              round={snapshot.round}
+              size="lg"
+              quiet={!!panel}
+              blockedReason={endPhaseBlockedReason}
+              loading={pending === 'end-phase'}
+              busy={pending !== null}
+              onEndPhase={() => void endPhase()}
+              onBlocked={setNotice}
+            />
+          )}
+        </div>
+      ) : (
+        dockContent
       )}
     </div>
   );
@@ -721,7 +784,11 @@ export default function MatchPage() {
         onEndPhase={() => void endPhase()}
         onEndPhaseBlocked={setNotice}
         onBack={goToLobby}
-        onOpenDrawer={layout === 'desktop' ? undefined : () => setDrawerOpen(true)}
+        hideEndPhase={layout === 'desktop'}
+        onToggleDrawer={() => (drawerOpen ? setDrawerOpen(false) : openDrawer())}
+        drawerOpen={drawerOpen}
+        onToggleLog={layout === 'desktop' ? toggleLog : undefined}
+        logOpen={logOpen}
         drawerAlert={mustExchange}
       />
       {layout === 'desktop' && players('row')}
@@ -729,7 +796,7 @@ export default function MatchPage() {
       <div className="flex min-h-0 flex-1">
         <div className="relative flex min-w-0 flex-1 flex-col">
           {!finished && (
-            <TurnBanner announceKey={bannerKey} title={banner.title} detail={banner.detail} mine={isMyTurn} />
+            <TurnBanner announceKey={bannerKey} title={banner.title} detail={banner.detail} mine={isMyTurn} color={me?.color} />
           )}
           {cardNews && !finished && <CardNotice news={cardNews} onClose={closeCardNews} />}
           {/*
@@ -742,6 +809,11 @@ export default function MatchPage() {
             initialFocus={initialFocus}
             follow={follow}
             startWhole={layout === 'short'}
+            floating={
+              floatsDeploy && sourceKey
+                ? { point: TERRITORY_BY_KEY[sourceKey].centroid, content: deployPanel }
+                : null
+            }
             top={
               layout === 'portrait' ? <div className="[&>*]:bg-table-900/80">{players('row')}</div> : undefined
             }
@@ -772,6 +844,16 @@ export default function MatchPage() {
               />
             )}
           </BoardViewport>
+          {layout === 'desktop' && drawerOpen && objectiveCards && (
+            <SidePopover testId="drawer" title={t('match.drawer_title')} onClose={() => setDrawerOpen(false)}>
+              {objectiveCards}
+            </SidePopover>
+          )}
+          {layout === 'desktop' && logOpen && (
+            <SidePopover testId="log-panel" title={t('match.log_title')} onClose={() => setLogOpen(false)}>
+              <ActionLog entries={snapshot.log ?? []} variant="plain" />
+            </SidePopover>
+          )}
           {layout === 'desktop' && dock}
         </div>
 
@@ -779,16 +861,6 @@ export default function MatchPage() {
           <aside className="flex w-64 shrink-0 flex-col overflow-y-auto border-l border-table-700 bg-table-900">
             {dock}
             {players('column')}
-            <ActionLog entries={snapshot.log ?? []} variant="full" />
-          </aside>
-        )}
-        {layout === 'desktop' && (
-          <aside className="flex w-80 shrink-0 flex-col border-l border-table-700 bg-table-800">
-            <div className="max-h-[60%] shrink-0 overflow-y-auto border-b border-table-700">
-              {objectiveCards ?? (
-                <p className="p-4 text-sm text-table-200">{t('match.spectator_mode')}</p>
-              )}
-            </div>
             <ActionLog entries={snapshot.log ?? []} variant="full" />
           </aside>
         )}

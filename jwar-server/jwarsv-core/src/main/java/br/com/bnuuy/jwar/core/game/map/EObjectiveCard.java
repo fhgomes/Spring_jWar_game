@@ -16,7 +16,7 @@ public enum EObjectiveCard {
     DESTROY_PLAYER_GREEN("Destruir totalmente o exército VERDE", EObjectiveType.DESTROY_PLAYER, EGameColors.GREEN),
     DESTROY_PLAYER_YELLOW("Destruir totalmente o exército AMARELO", EObjectiveType.DESTROY_PLAYER, EGameColors.YELLOW),
     DESTROY_PLAYER_PURPLE("Destruir totalmente o exército ROXO", EObjectiveType.DESTROY_PLAYER, EGameColors.PURPLE),
-    DESTROY_PLAYER_GRAY("Destruir totalmente o exército CINZA", EObjectiveType.DESTROY_PLAYER, EGameColors.GRAY),
+    DESTROY_PLAYER_GRAY("Destruir totalmente o exército PRETO", EObjectiveType.DESTROY_PLAYER, EGameColors.GRAY),
 
     // Conquer specific continents
     CONQUER_OCEANIA_ASIA("Conquistar a Oceania e a Ásia", EObjectiveType.CONQUER_CONTINENTS,

@@ -211,7 +211,7 @@ jwarsv-sboot/
 | Player (in-memory) | `ClassicGamePlayer` | `game/domain/ClassicGamePlayer.java` |
 | Territory | `ClassicGameCountry` | `game/domain/ClassicGameCountry.java` |
 | Continent | `ClassicGameContinent` | `game/domain/ClassicGameContinent.java` |
-| Color | `EGameColors` (PT-BR: `Cinza/Amarelo/Vermelho/Verde/Roxo/Blue`) | [`EGameColors.java:7-12`](../jwar-server/jwarsv-core/src/main/java/br/com/bnuuy/jwar/core/game/map/EGameColors.java) |
+| Color | `EGameColors` (PT-BR: `Preto/Amarelo/Vermelho/Verde/Roxo/Blue`) | [`EGameColors.java:7-12`](../jwar-server/jwarsv-core/src/main/java/br/com/bnuuy/jwar/core/game/map/EGameColors.java) |
 | Country reference | `EClassicCountries` (42 entries) | `game/map/EClassicCountries.java` |
 | Continent reference | `EClassicContinents` (6 entries) | `game/map/EClassicContinents.java` |
 | Country card | `EClassicCountryCard` (country + `ECardShape`) | `game/map/EClassicCountryCard.java` |
@@ -423,7 +423,7 @@ convention:
 | `EClassicContinents` | The 6 continents. |
 | `EClassicCountryCard` | Country cards (territory + shape). |
 | `ECardShape` | Card shape (circle / triangle / square / joker). |
-| `EGameColors` | 6 player colors with PT-BR display names (`Cinza`, `Amarelo`, `Vermelho`, `Verde`, `Roxo`, `Blue`). |
+| `EGameColors` | 6 player colors with PT-BR display names (`Preto`, `Amarelo`, `Vermelho`, `Verde`, `Roxo`, `Blue`). |
 | `EObjectiveCard` | Concrete objective cards. |
 | `EObjectiveType` | Objective category — the dispatch key for Strategy. |
 

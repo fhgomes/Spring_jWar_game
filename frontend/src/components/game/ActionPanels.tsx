@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowRight, Swords, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
-import { clamp } from '@/lib/utils';
+import { clamp, cn } from '@/lib/utils';
 import { armyHex } from '@/types/game';
 import { DiceRoll } from './DiceRoll';
 import { Stepper } from './Stepper';
@@ -33,7 +33,7 @@ function CountryTag({
   return (
     <span className="inline-flex min-w-0 items-center gap-1.5">
       <span
-        className="grid h-6 min-w-[1.5rem] shrink-0 place-items-center rounded-full border border-black/50 px-1 text-xs font-bold tabular-nums text-white"
+        className="grid h-6 min-w-[1.5rem] shrink-0 place-items-center rounded-full border border-white/50 px-1 text-xs font-bold tabular-nums text-white"
         style={{ backgroundColor: armyHex(color) }}
       >
         {country.troops}
@@ -50,42 +50,53 @@ interface DeployPanelProps {
   color: ArmyColor | null | undefined;
   /** Troops still to place. */
   available: number;
+  /** Chosen amount; another tap on the territory also adds to it. */
+  qty: number;
+  onQty(qty: number): void;
+  /** One row, for the panel over the board: the territory it is next to says the rest. */
+  compact?: boolean;
   pending: boolean;
   onConfirm(qty: number): void;
   onCancel(): void;
 }
 
-/** ADD phase: how many troops to place on the selected territory (default 1). */
-export function DeployPanel({ country, color, available, pending, onConfirm, onCancel }: DeployPanelProps) {
+/** ADD phase: how many troops to place on the selected territory (starts at 1). */
+export function DeployPanel({ country, color, available, qty, onQty, compact, pending, onConfirm, onCancel }: DeployPanelProps) {
   const { t } = useTranslation();
-  const [qty, setQty] = useState(1);
-
-  // A new territory starts again at 1; fewer troops left pull the value down.
-  useEffect(() => setQty(1), [country.key]);
+  // Fewer troops left pull the value down.
   const value = clamp(qty, 1, Math.max(1, available));
 
+  const close = <CloseButton onClick={onCancel} testId="deploy-close" label={t('common.cancel')} />;
+
   return (
-    <div data-testid="deploy-panel" className="space-y-2">
-      <div className="flex items-center justify-between gap-2">
-        <p className="flex min-w-0 items-center gap-2 text-sm text-table-100">
-          <span className="shrink-0">{t('match.deploy_on')}</span>
-          <CountryTag country={country} color={color} />
-        </p>
-        <CloseButton onClick={onCancel} testId="deploy-close" label={t('common.cancel')} />
-      </div>
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <div
+      data-testid="deploy-panel"
+      role="group"
+      aria-label={`${t('match.deploy_on')} ${country.name}`}
+      className={compact ? 'flex items-center gap-1' : 'space-y-2'}
+    >
+      {!compact && (
+        <div className="flex items-center justify-between gap-2">
+          <p className="flex min-w-0 items-center gap-2 text-sm text-table-100">
+            <span className="shrink-0">{t('match.deploy_on')}</span>
+            <CountryTag country={country} color={color} />
+          </p>
+          {close}
+        </div>
+      )}
+      <div className={cn('flex items-center justify-between gap-2', !compact && 'flex-wrap')}>
         <Stepper
           value={value}
           min={1}
           max={Math.max(1, available)}
-          onChange={setQty}
+          onChange={onQty}
           disabled={pending}
           label={t('match.deploy_qty_label')}
         />
         <Button
           data-testid="deploy-go"
-          size="lg"
-          className="min-w-[8rem] flex-1"
+          size={compact ? 'md' : 'lg'}
+          className={compact ? 'h-11 whitespace-nowrap' : 'min-w-[8rem] flex-1'}
           onClick={() => onConfirm(value)}
           loading={pending}
           disabled={available < 1}
@@ -93,6 +104,7 @@ export function DeployPanel({ country, color, available, pending, onConfirm, onC
           {t('match.deploy_confirm', { count: value })}
         </Button>
       </div>
+      {compact && close}
     </div>
   );
 }

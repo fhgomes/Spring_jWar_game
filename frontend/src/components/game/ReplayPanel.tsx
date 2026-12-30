@@ -7,7 +7,7 @@ import type { ReplaySpeed, ReplayStep } from '@/hooks/useMatchReplay';
 import type { CountrySnapshot, PlayerSnapshot } from '@/types/api';
 import { DiceRoll } from './DiceRoll';
 
-const FACE_MS = 110;
+const FACE_MS = 140;
 
 /** Dice still in the air: faces that keep changing until the result is shown. */
 function RollingDice({ count, variant }: { count: number; variant: 'attack' | 'defense' }) {
@@ -74,7 +74,7 @@ export function ReplayPanel({ step, countries, players, viewerId, speed, onSpeed
     <div data-testid="replay-panel" data-move-seq={move.seq} data-done={done ? 'true' : 'false'}>
       <p className="flex min-h-[2.5rem] items-center gap-2 text-sm text-army-white" aria-live="polite">
         <span
-          className="h-4 w-4 shrink-0 rounded-full border-2 border-black/60"
+          className="h-4 w-4 shrink-0 rounded-full border-2 border-white/50"
           style={{ backgroundColor: armyHex(actor?.color) }}
           aria-hidden="true"
         />

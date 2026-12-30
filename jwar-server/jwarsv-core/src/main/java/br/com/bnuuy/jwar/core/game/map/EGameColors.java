@@ -4,7 +4,7 @@ import lombok.Getter;
 
 @Getter
 public enum EGameColors {
-	GRAY(1L, "Cinza"),
+	GRAY(1L, "Preto"),
 	YELLOW(2L, "Amarelo"),
 	RED(3L, "Vermelho"),
 	GREEN(4L, "Verde"),
