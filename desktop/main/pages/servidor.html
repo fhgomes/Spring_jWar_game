@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Servidor</title>
+    <link rel="stylesheet" href="hospedar.css" />
+  </head>
+  <body>
+    <main class="card">
+      <img class="logo" src="icon.png" alt="" width="72" height="72" />
+      <h1>Onde vocês vão jogar?</h1>
+      <p class="lead">Informe o endereço de um servidor jWar ou hospede a partida nesta máquina.</p>
+      <p class="bad" id="problem" role="alert" data-testid="server-problem" hidden></p>
+      <form id="form">
+        <h2><label for="url">Endereço do servidor</label></h2>
+        <input id="url" name="serverUrl" type="text" autocomplete="off" spellcheck="false" />
+        <div class="actions">
+          <button id="connect" class="primary" type="submit">Conectar</button>
+          <button id="host" type="button">Hospedar nesta máquina…</button>
+          <button id="back" type="button" hidden>Voltar ao jogo</button>
+        </div>
+      </form>
+    </main>
+    <script src="servidor.js"></script>
+  </body>
+</html>

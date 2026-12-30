@@ -96,3 +96,6 @@ frontend/dist
 ### Hosted DEV stack (host-specific, never tracked) ###
 docker-compose.dev.override.yml
 !.env.dev.example
+
+### Web client copied into the server jar (desktop build) ###
+jwar-server/jwarsv-sboot/src/main/resources/static/
